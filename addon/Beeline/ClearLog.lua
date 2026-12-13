@@ -225,7 +225,10 @@ function ClearLog.Stops(q, title)
   if not ready then
     for o, ob in ipairs(Q.objectives or {}) do
       if not ob.finished then
-        local s = { k = "obj", o = o, text = ob.text ~= "" and ob.text or title, r = 60 }
+        -- (its words without the count: "4/10 Prideclaw Pelt" kept as the step's text would stay 4/10 on the card's top
+        -- line while the bar below counts on)
+        local words = ns.Util.Countless(ob.text or "")
+        local s = { k = "obj", o = o, text = words ~= "" and words or title, r = 60 }
         -- (the plan's step for this line: by its index, else the only one)
         local p
         for _, ps in ipairs(P.objs) do if ps.o == o then p = ps; break end end

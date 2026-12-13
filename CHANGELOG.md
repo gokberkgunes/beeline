@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.20.12 - 2026-12-12
+- Plans rebuilt on QuestieDB 1.1.13 (from 1.1.11). Quest givers and hand-ins that moved are at their new spots in all 56 plans.
+- Zephras Isle now has a walk map. The map line and the arrow lead you along the ground there instead of in a straight line.
+- The warlock Dreadsteed chain is back on the Dreadsteed trip (Forever has those quests again).
+- Alcaz Prison trip: only your side's State Secrets, picked up right after More Valuable Than Gold, so it's one run.
+- Fixed: a quest objective on the card's top line kept the count from when it was added (4/10) while the game counted on (7/10). The top line now names the objective without the count.
+- Fixed: the card no longer takes you back to work you just walked away from, unless that saves about as much time as staying would.
+- Fixed: a pick-up waiting nearby is no longer dropped while a hand-in isn't finished yet (Spear of the Skylord in Mount Hyjal).
+
 ## 3.20.11 - 2026-12-12
 - Plans rebuilt on QuestieDB 1.1.11 (from 1.1.8): quest givers, hand-ins and objectives brought up to date across all 56 plans.
 - Beeline is now listed under "Quests" in the game's addon list, next to Questie.

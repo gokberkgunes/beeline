@@ -888,6 +888,26 @@ Next.commit = nil -- { lead, set = { [step] = true }, steps, w, m, spread, engag
 Next.commitLeft = nil -- { at = the step shown instead, from = the unit's step, saves, t }
 Next.leftWork = nil -- { set, w, spread, t }: the work you clearly left - sending you back to it takes a saving
 Next.LEFT_SECS = 600
+-- (and sending you back to it takes what pulling you off work you are at does, Next.COMMIT_SAVE - not the bar for work
+-- you are only heading to: with that one the card went back and forth at it, left far work for other work you rode
+-- about by, then back to it at once for exactly that saving - Spear of the Skylord and Area Denial Skunks in Mount
+-- Hyjal, t34-hyjal-handins wander on the QuestieDB 1.1.13 plans. You walked away: that says as much as standing at it)
+Next.LEFT_SAVE = 240
+-- (work left before it, still not come back to, stays left too - leftWork.prev, at most LEFT_KEEP of them: riding about
+-- the owl nests, the card left Spear of the Skylord, then Area Denial Skunks, and went back to the first at once)
+Next.LEFT_KEEP = 3
+Next.LEFT_TRIES = 3 -- (stops tried as the way instead of the left work: the first that can come first)
+-- (a step of a quest of that work is of it too: its objective after its pick-up)
+local function inLeft(L, s)
+  local q = s and s.q
+  while L do
+    if L.set[s] then return true end
+    if q and q > 0 then for t in pairs(L.set) do if t.q == q then return true end end end
+    L = L.prev
+  end
+  return false
+end
+Next._inLeft = inLeft -- (tests)
 
 local NPC_KIND = { accept = true, turnin = true, fp = true, train = true, bind = true }
 local function commitWhy(text) if ns.Why then ns.Why("next", text) end end
@@ -1017,12 +1037,13 @@ function Next.SaveHeld()
   end
   if last and last.pickStep then h.pick, h.saves, h.ready = k(last.pickStep), last.saves, last.ready end
   if Next.taken then h.taken = k(Next.taken) end
-  local LW = Next.leftWork
-  if LW then
+  local function saveLeft(LW)
+    if not LW then return nil end
     local keys = {}
     for s in pairs(LW.set) do keys[#keys + 1] = k(s) end
-    h.left = { keys = keys, w = LW.w, spread = LW.spread, ago = gclock() - LW.t }
+    return { keys = keys, w = LW.w, spread = LW.spread, ago = gclock() - LW.t, prev = saveLeft(LW.prev) }
   end
+  h.left = saveLeft(Next.leftWork)
   ns.char.held = (h.c or h.pick or h.taken or h.left) and h or nil
 end
 ns.On("PLAYER_LOGOUT", function() pcall(Next.SaveHeld) end)
@@ -1061,11 +1082,15 @@ local function restoreHeld(list)
   end
   if h.pick and byKey[h.pick] then local j = byKey[h.pick]; last = { sig = nil, at = -math.huge, pick = j, pickStep = list[j], saves = h.saves, ready = h.ready } end -- (ready: the hand-in rule put it there, Next.ReadyFirst)
   if h.taken and byKey[h.taken] then Next.taken = list[byKey[h.taken]] end
-  if h.left then
+  local function loadLeft(e, depth)
+    if type(e) ~= "table" or depth > Next.LEFT_KEEP then return nil end
     local set = {}
-    for _, key in ipairs(h.left.keys or {}) do local t = byKey[key] and list[byKey[key]]; if t then set[t] = true end end
-    if next(set) then Next.leftWork = { set = set, w = h.left.w, spread = h.left.spread or 0, t = gclock() - (tonumber(h.left.ago) or 0) } end
+    for _, key in ipairs(e.keys or {}) do local t = byKey[key] and list[byKey[key]]; if t then set[t] = true end end
+    local prev = loadLeft(e.prev, depth + 1)
+    if not next(set) then return prev end
+    return { set = set, w = e.w, spread = e.spread or 0, t = gclock() - (tonumber(e.ago) or 0), prev = prev, list = list }
   end
+  if h.left then Next.leftWork = loadLeft(h.left, 1) end
   commitWhy("the card as it was before the reload: " .. tostring(h.pick or (h.c and h.c.lead) or "-"))
 end
 Next._restoreHeld = restoreHeld -- (tests)
@@ -1186,7 +1211,9 @@ local function commitLive(c)
       -- (and the solve's memory of it: the margin would keep the card on the very work you left; sending you back to
       -- it takes a real saving, Next.leftWork, until you come back near it or LEFT_SECS pass)
       if last and last.pickStep and C.set[last.pickStep] then last = nil end
-      Next.leftWork = { set = C.set, w = C.w, spread = C.spread, t = now }
+      Next.leftWork = { set = C.set, w = C.w, spread = C.spread, t = now, prev = Next.leftWork, list = BeelineData and BeelineData.steps }
+      local L, n = Next.leftWork, 1
+      while L.prev do n = n + 1; if n > Next.LEFT_KEEP then L.prev = nil else L = L.prev end end
       return nil
     end
   else
@@ -1674,6 +1701,9 @@ local function gatherWindow(c)
     end
     return true
   end
+  -- (the plan's step a hand-in not finished yet, with no step of its quest's work left to do: nothing to wait there for)
+  local ps = list[planned]
+  local planNotReady = ps and ps.k == "turnin" and E.Status(planned) == "notready" and ps.q and allObjsIn(ps.q, planned) or false
   for j = from, math.min(#list, from + Next.SCAN) do
     if j % 8 == 0 then ns.MaybeYield() end
     local s = list[j]
@@ -1730,9 +1760,13 @@ local function gatherWindow(c)
         break
       end
     elseif st == "wait" and E.WaitsForHandIn(s) then
-      -- (a pick-up waiting for a quest in your log to be handed in: not offered yet, it ends the window)
-      if count == 0 then holdPlanned = true; holdAt = holdAt or j end
-      break
+      -- (a pick-up waiting for a quest in your log to be handed in: not offered yet, it ends the window - unless nothing
+      -- came before it and the plan's step is a hand-in you can't do yet, its work behind you: then nothing ahead can
+      -- come before that wait, and the window goes on past the pick-up for the work that can)
+      if not (count == 0 and planNotReady) then
+        if count == 0 then holdPlanned = true; holdAt = holdAt or j end
+        break
+      end
     end
   end
   c.holdPlanned, c.holdAt, c.count, c.scanEnd, c.wload, c.from = holdPlanned, holdAt, count, scanEnd, wload, from
@@ -2339,16 +2373,28 @@ local function choosePick(c)
   -- the work you clearly left (Next.leftWork): the card sends you back to it only for a saving, as it would leave work
   -- for one (else the solve, asked afresh, could pick the very work you walked away from)
   local LW = Next.leftWork
-  if LW and pick and LW.set[list[pick]] then
-    local alt
-    if byStep[planned] and not LW.set[list[planned]] then alt = planned
-    else for _, st in ipairs(c.stops) do if st.plan and st.st and not LW.set[st.st] then alt = st.id; break end end end
-    if alt then
+  if LW and pick and inLeft(LW, list[pick]) then
+    -- (the plan's step, else the window's first stops of the plan, else any other stop - work behind you - that can come
+    -- first: one that can't - the objective of a quest not taken yet - has no order, and with every plan stop of the
+    -- window in work you left, the card went back to the left work by default)
+    local cands = {}
+    if byStep[planned] and not inLeft(LW, list[planned]) then cands[1] = planned end
+    for pass = 1, 2 do
+      for _, st in ipairs(c.stops) do
+        if #cands >= Next.LEFT_TRIES then break end
+        if st.st and st.id ~= planned and (pass == 1) == (st.plan ~= nil) and not inLeft(LW, st.st) then cands[#cands + 1] = st.id end
+      end
+    end
+    local alt, k
+    for _, j in ipairs(cands) do
       local was = P.first
-      P.first = alt
-      local k = ns.Horizon.Solve(P)
+      P.first = j
+      local kj = ns.Horizon.Solve(P)
       P.first = was
-      if k.first and realSecs(k) - realSecs(res) < Next.COMMIT_SAVE_HEADING then
+      if kj.first and kj.score > -math.huge then alt, k = j, kj; break end
+    end
+    if alt then
+      if realSecs(k) - realSecs(res) < Next.LEFT_SAVE then
         Next.vendor = nil
         local kp, kst = firstStep(k); if kst then k.first = kst end
         res, pick, pst = k, kp or alt, kst or byStep[alt]
@@ -2656,8 +2702,14 @@ local function pick(planned)
   candidates(c)
   c.C = commitLive(c) -- (the work the card is on: Next.commit)
   -- (the work you left: forgotten once you are back near it, or after a while)
-  local LW = Next.leftWork
-  if LW and (now - LW.t > Next.LEFT_SECS or (LW.w and LW.w[3] == pinst and (LW.w[1] - px) ^ 2 + (LW.w[2] - py) ^ 2 <= (LW.spread + Next.COMMIT_ENGAGE) ^ 2)) then Next.leftWork = nil end
+  local function live(LW)
+    if not LW then return nil end
+    LW.prev = live(LW.prev)
+    -- (and work left on another list - another route, a rebuilt plan: its steps are not this one's)
+    if LW.list ~= list or now - LW.t > Next.LEFT_SECS or (LW.w and LW.w[3] == pinst and (LW.w[1] - px) ^ 2 + (LW.w[2] - py) ^ 2 <= (LW.spread + Next.COMMIT_ENGAGE) ^ 2) then return LW.prev end
+    return LW
+  end
+  Next.leftWork = live(Next.leftWork)
   gatherWindow(c)
   gatherExtras(c)
   commitStops(c)

@@ -3,6 +3,7 @@
 -- plans' walks and the named cases, nav-audit's rules) and unpacks to at most 10 MB. Regenerate, don't edit.
 -- Not here (the planned path, or a city's grid, as with the option off):
 --   1418 Badlands: audit: none 4
+--   1427 Searing Gorge: audit 56/60 (1.1.8 plans: the Cauldron's east stair at 50.2,45.1 has no join between its two floors, so lines into the Slag Pit go 2-3x round)
 --   1430 Deadwind Pass: audit: too few walks
 --   1441 Thousand Needles: audit: none 4
 --   1450 Moonglade: audit: none 2
@@ -49,6 +50,7 @@ BeelineMeshIndex = {
   [1456] = "Beeline_MeshKalimdor", -- Thunder Bluff: 0.6 MB unpacked (+0.1 MB packed, with its continent's; 101 falls, +0.04 MB as a ghost), audit 57/59
   [1458] = "Beeline_MeshEK", -- Undercity: 0.8 MB unpacked (+0.1 MB packed, with its continent's), audit 60/60
   [2482] = "Beeline_MeshKalimdor", -- Mount Hyjal: 3.0 MB unpacked (+0.6 MB packed, with its continent's; 611 falls, +0.26 MB as a ghost), audit 60/60
+  [2521] = "Beeline_MeshEK", -- Zephras Isle: 2.9 MB unpacked (+0.5 MB packed, with its continent's; 520 falls, +0.21 MB as a ghost), audit 11/11
   [2548] = "Beeline_MeshEK", -- Riverglades: 5.3 MB unpacked (+0.8 MB packed, with its continent's; 599 falls, +0.26 MB as a ghost), audit 60/60
   [2652] = "Beeline_MeshKalimdor", -- Shen'dralas: 0.9 MB unpacked (+0.2 MB packed, with its continent's; 273 falls, +0.12 MB as a ghost), audit 27/27
 }

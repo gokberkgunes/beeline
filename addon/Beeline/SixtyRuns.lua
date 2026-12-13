@@ -4,10 +4,11 @@
 local _, ns = ...
 ns.SIXTY_BOSSES = {
   ["Alcaz Prison"] = {
-    { npc = 255373, name = "Strashaz Enchantress", boss = true, quests = "" },
+    { npc = 255373, name = "Strashaz Enchantress", boss = true, quests = "96332" },
     { npc = 255391, name = "Overseer Wrex", boss = true, quests = "" },
     { npc = 255702, name = "Blazeroar", boss = true, quests = "95262 95454 96772" },
-    { npc = 255997, name = "Tidemistress Ca'zass", boss = true, quests = "" },
+    { npc = 255995, name = "Strashaz Soldier", boss = true, quests = "96332" },
+    { npc = 255997, name = "Tidemistress Ca'zass", boss = true, quests = "96332" },
     { npc = 256236, name = "The Questioner", boss = true, quests = "96335" },
     { npc = 257016, name = "Katerina the Cleaner", boss = true, quests = "95309" },
     { npc = 264770, name = "Mason Connery", quests = "95262" },
@@ -16,6 +17,8 @@ ns.SIXTY_BOSSES = {
     { npc = 10990, name = "Alterac Ram", quests = "7002 7027" },
     { npc = 11352, name = "Gurubashi Berserker", boss = true, quests = "8184 8186 8189 8190 8191 8192 8195 8238 8239 8728 8785 9230 9232" },
     { npc = 11657, name = "Morloch", quests = "94213" },
+    { npc = 11946, name = "Drek'Thar", boss = true, quests = "7141" },
+    { npc = 11948, name = "Vanndar Stormpike", boss = true, quests = "7142" },
     { npc = 13144, name = "Lieutenant Vol'talar", boss = true, quests = "8785" },
     { npc = 13154, name = "Commander Louis Philips", boss = true, quests = "7282" },
     { npc = 13218, name = "Grunnda Wolfheart", quests = "" },
@@ -232,7 +235,7 @@ ns.SIXTY_BOSSES = {
     { npc = 16168, name = "Stoneskin Gargoyle", boss = true, quests = "9033" },
   },
   ["Onyxia's Lair"] = {
-    { npc = 10184, name = "Onyxia", boss = true, quests = "7635" },
+    { npc = 10184, name = "Onyxia", boss = true, quests = "7635 83934" },
     { npc = 12129, name = "Onyxian Warder", quests = "9200 9202" },
   },
   ["Ruins of Ahn'Qiraj"] = {
@@ -317,6 +320,19 @@ ns.SIXTY_BOSSES = {
     { npc = 15544, name = "Vem", boss = true, quests = "" },
     { npc = 15727, name = "C'Thun", boss = true, quests = "8562 8603 8622 8627 8633 8638 8656 8661 8666 9251" },
   },
+  ["The Shaper's Terrace"] = {
+    { npc = 253214, name = "Ravasaur Hunter", boss = true, quests = "" },
+    { npc = 253215, name = "Ravasaur Matriarch", boss = true, quests = "95924" },
+    { npc = 261786, name = "Ironhide Ravasaur", boss = true, quests = "95924" },
+    { npc = 261813, name = "Venomridge", boss = true, quests = "95924" },
+    { npc = 262684, name = "Seeping Slime", boss = true, quests = "97049" },
+    { npc = 262696, name = "Ravasaur Juvenile", quests = "" },
+    { npc = 263277, name = "[DNT] Kill Credit: Drained Crystal", quests = "95925" },
+    { npc = 263458, name = "[DNT] Kill Credit: Pillar of Assimilation", quests = "95925" },
+    { npc = 263460, name = "[DNT] Kill Credit: Regrowth Vestibule", quests = "95925" },
+    { npc = 263461, name = "[DNT] Kill Credit: The Doors", quests = "95925" },
+    { npc = 263462, name = "[DNT] Kill Credit: Destroyed Watcher", quests = "95925" },
+  },
   ["The Temple of Atal'Hakkar"] = {
     { npc = 5708, name = "Spawn of Hakkar", boss = true, quests = "" },
     { npc = 5709, name = "Shade of Eranikus", boss = true, quests = "96088" },
@@ -343,7 +359,7 @@ ns.SIXTY_BOSSES = {
     { npc = 7795, name = "Hydromancer Velratha", boss = true, quests = "2846 3527" },
     { npc = 7796, name = "Nekrum Gutchewer", boss = true, quests = "2991" },
     { npc = 8127, name = "Antu'sul", boss = true, quests = "" },
-    { npc = 15114, name = "Gahz'ranka", boss = true, quests = "" },
+    { npc = 15114, name = "Gahz'ranka", boss = true, quests = "83934" },
   },
   ["Zul'Gurub"] = {
     { npc = 11368, name = "Bloodseeker Bat", quests = "7903 7943" },

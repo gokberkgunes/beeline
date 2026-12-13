@@ -39,7 +39,10 @@ function Card.Describe(s)
     -- who the item comes from (the plan's from: "Shadowforge mobs", a vendor, the pack it comes in) goes beside the quest:
     -- "A Dwarf and His Tools - from Shadowforge mobs". The title then drops the mobs the planner listed in its words
     -- ("Collect 8 Tough Wolf Meat (Ragged Timber Wolf, Ragged Young Wolf)"), not where it is done ("(in Uldaman)")
-    local text = s.text or "Objective"
+    -- (no count on the top line - the bar below has the live one: a stop added from the log before 3.20.11 kept the
+    -- game's line as it was then, "4/10 Prideclaw Pelt")
+    local text = (s.text and ns.Util.Countless(s.text)) or "Objective"
+    if text == "" then text = s.text end
     if s.from then text = text:gsub(" %((.-)%)$", function(inner) if not inner:find("^in ") then return "" end end) end
     -- (a client in another language: the step's own quest log line, in its words - "Zähes Wolfsfleisch" - when the log has it)
     if not ns.ENGLISH then local o = ns.Engine.ObjectiveFor(s); if o and o.text ~= "" then text = ns.Util.Countless(o.text) end end

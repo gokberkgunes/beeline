@@ -599,7 +599,7 @@ local function buildGraph(ground, lvl, side, myRace, myClass, learned, here)
     end
   end
   if Travel.NET then
-    -- docks the network doesn't have (a map without a walk map: Zephras Isle's skyship): plain nodes joined in straight
+    -- docks the network doesn't have (a map without a walk map): plain nodes joined in straight
     -- rides to the key points of their own map, like the gates (tools/travel.js does the same)
     for key, D in pairs(Travel.DOCKS) do
       if not idx["dock-" .. key] then

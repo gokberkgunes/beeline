@@ -297,7 +297,7 @@ ns.DUNGEON_QUESTS = {
     },
   },
   [230] = { -- Blackrock Depths
-    ids = "3802 3907 3981 3982 4001 4003 4004 4024 4063 4081 4082 4083 4121 4123 4126 4132 4134 4136 4241 4242 4263 4264 4282 4286 4295 4322 4341 4342 4361 4362 4363 7201 7737 7848 8961 9015 81790 97197",
+    ids = "3802 3907 3981 3982 4001 4003 4004 4024 4063 4081 4082 4083 4121 4123 4126 4132 4134 4136 4241 4242 4263 4264 4282 4286 4295 4322 4341 4342 4361 4362 4363 7201 7737 7848 8961 9015 81790 82062 97197",
     open = {
       { 3802, "Dark Iron Legacy", 48, nil, nil, "Franclorn Forgewright, Burning Steppes", any = { 3801 } },
       { 3907, "Disharmony of Fire", 48, "H", nil, "Thunderheart, Badlands", any = { 3906 } },
@@ -333,6 +333,7 @@ ns.DUNGEON_QUESTS = {
       { 8961, "Three Kings of Flame", 58, nil, nil, "Bodley", any = { 8960 } },
       { 9015, "The Challenge", 58, nil, nil, "Falrin Treeshaper", any = { 8950 } },
       { 81790, "Materials of Significance", 45, "A", 2, "Gregory, Felwood" },
+      { 82062, "Ever After", 48, nil, nil, "Rugged Traveler", true },
       { 97197, "Fragment of the Firelands", 46, "H", nil, "Alaana Stormwalker, Mulgore" },
     },
   },

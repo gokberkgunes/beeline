@@ -38,4 +38,5 @@ NavMesh1437.lua
 NavMesh1453.lua
 NavMesh1455.lua
 NavMesh1458.lua
+NavMesh2521.lua
 NavMesh2548.lua
