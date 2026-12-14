@@ -30,8 +30,8 @@ The `Hub overrides` line counts actions selected by this extra check. Pickups an
 ### Compare objective batching
 
 ```sh
-luajit tools/simulate.lua --plan orc-rogue --from 2322 --level 57 --steps 12 --travel
-luajit tools/simulate.lua --plan orc-rogue --from 2322 --level 57 --steps 12 --travel --noobjectives
+luajit tools/simulate.lua --plan orc-rogue --from 2321 --level 57 --steps 12 --travel
+luajit tools/simulate.lua --plan orc-rogue --from 2321 --level 57 --steps 12 --travel --noobjectives
 ```
 
 In this Mount Hyjal replay, watch for Bark Bite before the trip to Winterspring. When the next recommendation is a trip or over 80 yards away, the solver checks up to 60 steps in either direction for active work within a terrain-adjusted 40 yards on the same map. Eligible NPC stops get priority. An objective must match an unfinished quest log line, have no earlier unfinished stage, and be outside a dungeon. The card can also show objectives from other active quests at the same camp across intervening steps.
@@ -117,7 +117,24 @@ The simulated player follows the quest log check. After each action, it abandons
 
 A pickup is checked against the game's rule: the quest data's prerequisites (`State.PrereqsMet`, all of `g`, one of `s`) and exclusive alternatives. `Engine.Available` also requires everything in the plan's `BeelineUnlocks`, which mixes "one of" with "all of", so it would stop pickups the game offers. A stop for an unmet prerequisite names each missing quest, its log state and the engine's status for its plan steps. When the log is full or the route runs out below 60, `LEFT` lines list each quest still held.
 
+## Zone visits
+
+The [single-pickup benchmark](single-pickups.md) covers the subsequent Orgrimmar edit. To reapply it after grouping visits, run `luajit tools/simulator/group-pickups.lua addon/Beeline_Starter_*/Plan.lua`.
+
+See [the current grouped visits](grouped-visits.md) for the route order and time costs, and [the original experiment](zone-visits.md) for editor usage.
+
 ## Inn binds
+
+The current starters include the [hearthstone placement changes](hearthstone-benchmark.md). To reproduce them on the previous starters after the bind removals and quest edits, run
+
+```sh
+luajit tools/simulator/place-binds.lua --dry addon/Beeline_Starter_*/Plan.lua
+luajit tools/simulator/place-binds.lua addon/Beeline_Starter_*/Plan.lua
+```
+
+This edits main-route bind steps only, using faction innkeepers from Vendors.lua. The dry run prints the number of bind changes for each starter. Reapplying to the updated starters should report zero.
+
+### Earlier bind removal search
 
 ```sh
 luajit tools/simulator/binds.lua orc-warrior 4 8      # seeds, jobs

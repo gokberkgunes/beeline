@@ -115,13 +115,14 @@ test("a flight path close by that you don't have goes on the route", function()
 end)
 
 test("a bind stays on the route when the inn you are bound at comes again later", function()
-  -- orc warrior 13, bound at Innkeeper Bates (Silverpine, step 145): the plan binds at Innkeeper Wiley next (step 205)
-  -- and at Bates again at 26. The old rule read that later Bates bind as done and passed every bind in between.
-  local p = load({ plan = "orc-warrior", from = 200, level = 13 })
-  local s = p.steps[205]
-  assert(s.k == "bind" and s.npc == "Innkeeper Wiley" and p.steps[145].npc == "Innkeeper Bates", "plan steps moved")
-  assert(GetBindLocation() and p.ns.Engine.BoundAt(p.steps[145], GetBindLocation()), "not bound at Bates")
-  assert(status(p, 205) == "todo", status(p, 205))
+  -- Crossroads at 12 and again at 18. The second visit must not cause
+  -- the engine to skip the intervening Silverpine bind.
+  local p = load({ plan = "tauren-druid", from = 270, level = 16 })
+  local first, middle, last = p.steps[133], p.steps[274], p.steps[371]
+  assert(first.npc == "Innkeeper Boorand Plainswind" and last.npc == first.npc, "plan steps moved")
+  assert(middle.k == "bind" and middle.npc == "Innkeeper Bates", "missing Silverpine bind")
+  assert(p.ns.Engine.BoundAt(first, GetBindLocation()), "not bound at Crossroads")
+  assert(status(p, 274) == "todo", status(p, 274))
 end)
 
 -- the dwarf warrior's first visit to Ironforge at 11 (plan step 139: the flight in), before Thelsamar Blood Sausages
@@ -166,6 +167,25 @@ test("no auction house stop when buying is off, or for what you carry", function
   for _, id in ipairs({ 3173, 3172, 3174 }) do p.bags[id] = 3 end
   local want = p.ns.Engine.ShoppingList(140)
   for _, it in ipairs(want) do assert(it[1] ~= "Bear Meat" and it[1] ~= "Spider Ichor", it[1] .. " listed though carried") end
+end)
+
+test("the long return uses the intended inn when the stone is ready", function()
+  -- Look up the original trip ID before seeding. Bind edits change positions.
+  local function check(plan, id, level, innMap)
+    local starter = load({ plan = plan })
+    local from
+    for i, s in ipairs(starter.steps) do if s.id == id then from = i; break end end
+    local p = load({ plan = plan, from = assert(from, plan), level = level })
+    local inn = p.ns.Travel.HearthInn()
+    assert(inn and inn.m == innMap, plan .. " bound on " .. tostring(inn and inn.m))
+    local trip = p.ns.Engine.TravelFor(p.steps[from])
+    assert(trip and trip.legs and trip.legs[1] and trip.legs[1].how == "hearth", plan .. " missed the return")
+    p.readyAt = p.now + 60
+    assert(not p.ns.Travel.HearthInn(), plan .. " stone offered during cooldown")
+  end
+  check("human-warrior", 840, 31, 1431) -- Darkshire for Stranglethorn
+  check("gnome-mage", 2097, 52, 1444) -- Feralas from Ironforge
+  check("tauren-druid", 2265, 55, 1423) -- Light's Hope from Winterspring
 end)
 
 assert(failed == 0, failed .. " regression(s)")

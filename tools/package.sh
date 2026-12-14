@@ -52,6 +52,5 @@ for d in addon/Beeline_Mesh*/; do
   cp LICENSE "dist/pkg/$n/LICENSE"; cp NOTICE "dist/pkg/$n/NOTICE"
 done
 [ "$mesh" -eq 2 ] || { echo "package: expected the two mesh addons (Beeline_MeshEK, Beeline_MeshKalimdor), found $mesh"; exit 1; }
-if command -v zip >/dev/null; then (cd dist/pkg && zip -qr "../Beeline-$VER.zip" .)
-else powershell -NoProfile -Command "Compress-Archive -Path 'dist/pkg/*' -DestinationPath 'dist/Beeline-$VER.zip'"; fi
+(cd dist/pkg && zip -qr "../Beeline-$VER.zip" .)
 echo "dist/Beeline-$VER.zip: $(ls dist/pkg | wc -l) addon folders"

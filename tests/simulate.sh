@@ -9,13 +9,16 @@ simulate() {
 "$lua_bin" tests/simulator.lua
 "$lua_bin" tests/xp.lua
 "$lua_bin" tests/engine_plans.lua
-trace=$(simulate --plan orc-rogue --from 2322 --level 57 --steps 5 --travel)
-echo "$trace" | grep -q '003 .*pick=2331 obj q=91770'
-echo "$trace" | grep -q '004 .*pick=2332 turnin q=91770'
+# Keep the Crossroads bind through Silverpine and use it to return.
+trace=$(simulate --plan orc-warrior --from 195 --level 14 --steps 1 --travel)
+echo "$trace" | grep -q "Silverpine Forest -> The Barrens hearth+ride"
+trace=$(simulate --plan orc-rogue --from 2321 --level 57 --steps 5 --travel)
+echo "$trace" | grep -q '003 .*pick=2330 obj q=91770'
+echo "$trace" | grep -q '004 .*pick=2331 turnin q=91770'
 echo "$trace" | grep -q 'Objective overrides=1'
 echo "$trace" | grep -q 'map_changes=0 warnings=0'
-trace=$(simulate --plan orc-rogue --from 2322 --level 57 --steps 3 --travel --noobjectives)
-echo "$trace" | grep -q 'leaving nearby step 2331'
+trace=$(simulate --plan orc-rogue --from 2321 --level 57 --steps 3 --travel --noobjectives)
+echo "$trace" | grep -q 'leaving nearby step 2330'
 echo "$trace" | grep -q 'Objective overrides=0'
 trace=$(simulate --steps 80 --travel --quiet)
 echo "$trace" | grep -Eq 'Hub overrides pickups=[1-9][0-9]* handins=[1-9]'

@@ -25,19 +25,19 @@ print("PASS simulated quest lifecycle with duplicate objective labels")
 
 -- The plan cursor has passed the watchtowers after an early Everlook hand-in.
 -- The flight's next remaining stop needs those objectives in Western Plaguelands.
-opts.from,opts.level,opts.completed=2235,56,{6029}
+opts.from,opts.level,opts.completed=2234,56,{6029}
 p=dofile("tools/simulator/world.lua")(opts)
 E=p.ns.Engine
-p.ns.char.floor={[BeelineData.id]=E.Key(2239)}
-assert(E.FloorIndex()==2239)
-for i=2235,2238 do
+p.ns.char.floor={[BeelineData.id]=E.Key(2238)}
+assert(E.FloorIndex()==2238)
+for i=2234,2237 do
   E.ReadPass(E.RefreshInner)
   assert(E.planned==i and E.current==i,"left for Tirisfal before objective "..i.." (plan "..tostring(E.planned)..")")
   p:move(p.steps[i])
   p:apply(i)
 end
 E.ReadPass(E.RefreshInner)
-assert(E.current==2239,"return to Tirisfal once the quest is ready")
+assert(E.current==2238,"return to Tirisfal once the quest is ready")
 print("PASS finish local objectives before traveling to their hand-in")
 
 -- Syndicate Watchman and Vial of Innocent Blood share a camp, but a
