@@ -75,8 +75,8 @@ are. Open any flight master's map once so the addon knows your flight paths.
 
 What changed in each release: [CHANGELOG.md](CHANGELOG.md). Something look wrong? `/bee report` and an issue here.
 
-This repository holds the addon and its built-in plans. The planner that builds the plans and its simulator are not
-public.
+This repository holds the addon and its built-in plans. The original planner and its simulator are private.
+The independent [routing simulator](tools/simulator/README.md) runs the addon's Lua decisions offline against the bundled plans.
 
 Beeline by noopz. [CC BY-NC-SA 4.0](LICENSE): share and adapt it with credit, never sell it. The quest data it is
 built from is GPL-3.0 (QuestieDB); see [NOTICE](NOTICE). Contributions: [CONTRIBUTING.md](CONTRIBUTING.md).

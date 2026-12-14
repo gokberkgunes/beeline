@@ -191,7 +191,11 @@ end
 -- is the quest log full? Asked for every pick-up on every refresh: read at most once a second, and again as soon as
 -- the log changes (QUEST_LOG_UPDATE)
 local fullAt, fullWas = -100, false
--- how many flight paths you know (the trip planner's memos key on it)
+-- An opened map can replace a guessed path with another one without changing the count.
+State.taxiGen = 0
+local function taxiChanged()
+  State.taxiGen = State.taxiGen + 1
+end
 function State.KnownTaxiCount() local n = 0; for _ in pairs(State.knownTaxi or {}) do n = n + 1 end; return n end
 function State.LogFull()
   local now = GetTime and GetTime() or 0
@@ -444,13 +448,21 @@ function State.TaxiMapSeen(nodes, inst)
   local W = taxiWorld()
   local changed = not ns.char.taxiSeen
   for name, v in pairs(State.knownTaxi) do
-    if v == "guess" and (inst == nil or (W[name] and W[name][3] == inst)) then State.knownTaxi[name] = nil; changed = true end
+    if v == "guess" and (inst == nil or (W[name] and W[name][3] == inst)) then
+      State.knownTaxi[name] = nil
+      changed = true
+    end
   end
   for _, n in ipairs(nodes) do
     if n.name and (n.kind == "REACHABLE" or n.kind == "CURRENT") and State.knownTaxi[n.name] ~= true then State.knownTaxi[n.name] = true; changed = true end
   end
   ns.char.knownTaxi = State.knownTaxi
   ns.char.taxiSeen = true -- (a flight map seen: the flight paths you know are known - Travel.FPNote, no more guessing)
+  if changed then
+    taxiChanged()
+    -- A flight point previously treated as done may need to be visited after all.
+    if ns.Engine and ns.Engine.StateChanged then ns.Engine.StateChanged() end
+  end
   return changed
 end
 -- A flight point's name as the addon knows it (FlightMasters.lua's, English): the game names nodes in the client's
@@ -550,6 +562,7 @@ function State.GuessTaxi()
   for name in pairs(guess) do if not State.knownTaxi[name] then State.knownTaxi[name] = "guess"; added = added + 1 end end
   ns.char.knownTaxi = State.knownTaxi
   if added > 0 then
+    taxiChanged()
     if ns.Why then ns.Why("taxi", added .. " flight path(s) you most likely know, from the quests you handed in near them (a flight master's map tells for sure)") end
     State.Announce("FR_STATE", false)
   end
@@ -591,6 +604,7 @@ function State.ScanTaxi()
   for name in pairs(found) do if not State.knownTaxi[name] then State.knownTaxi[name] = true; added = added + 1 end end
   ns.char.knownTaxi = State.knownTaxi
   if added > 0 then
+    taxiChanged()
     if ns.Why then ns.Why("taxi", added .. " flight path(s) you know, from the world map") end
     State.Announce("FR_STATE", false)
   end
@@ -688,7 +702,7 @@ State.Invalidate = refreshSoon
 State._settle = settle -- (tests)
 
 -- (looked again 3 s into a login, with the route's other catch-up: Engine.lua)
-ns.On("FR_LOADED", function() State.knownTaxi = ns.char.knownTaxi or {} end)
+ns.On("FR_LOADED", function() State.knownTaxi = ns.char.knownTaxi or {}; taxiChanged() end)
 ns.On("TAXI_NODE_STATUS_CHANGED", function() C_Timer.After(0.5, ns.Guard("taxi", State.ScanTaxi)) end)
 ns.On("PLAYER_LOGIN", function() State.RefreshCompleted(); wipe(notDone); wipe(notFlagged); refreshSoon(); C_Timer.After(8, function() State.Snapshot("login") end); ns.NewTicker(300, function() State.Snapshot("periodic") end) end)
 ns.On("QUEST_LOG_UPDATE", logSoon)

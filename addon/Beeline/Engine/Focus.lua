@@ -160,8 +160,8 @@ function Engine.WatchShortcut()
   local s = i and steps()[i]
   local pm, px, py = State.Position()
   if s and px and watchAt.s == s and watchAt.m == pm and math.abs(px - watchAt.x) < Engine.WATCH_MOVE
-    and math.abs(py - watchAt.y) < Engine.WATCH_MOVE and watchAt.i == i and watchAt.n == State.KnownTaxiCount() then return false end
-  watchAt.s, watchAt.m, watchAt.x, watchAt.y, watchAt.i, watchAt.n = s, pm, px, py, i, px and State.KnownTaxiCount()
+    and math.abs(py - watchAt.y) < Engine.WATCH_MOVE and watchAt.i == i and watchAt.n == State.taxiGen then return false end
+  watchAt.s, watchAt.m, watchAt.x, watchAt.y, watchAt.i, watchAt.n = s, pm, px, py, i, px and State.taxiGen
   local t = s and s.k ~= "fly" and s.m and s.x and s.m == pm and Engine.TravelFor(s)
   local sig = (i or 0) .. ":" .. ((t and t.shortcut) and (tostring(t.how) .. ":" .. tostring(t.m) .. ":" .. tostring(t.x) .. ":" .. tostring(t.y)) or "-")
   local was = shortcutSeen

@@ -30,6 +30,7 @@ ns.DEFAULTS = {
   smartNext = true,      -- the live solver picks what to do next from where you are (Next.lua); off: the plan order
   questDifficulty = "normal", -- "easier": quests with fights more than a level above you wait until you reach them (Engine.EasierHeld)
   autoFly = false,       -- at a flight master, take the flight the card's trip needs
+  buyAH = true,          -- quest items the auction house sells (meat, cloth...): a stop at the auctioneer when you pass one (Engine.AuctionStops)
   autoQuest = false,     -- accept route quests and hand in finished ones (no reward choice) by themselves
   markTarget = true,     -- the Target button (and its key) also puts a star on the NPC
   -- what the card shows (the options' Card tab; its presets set these)

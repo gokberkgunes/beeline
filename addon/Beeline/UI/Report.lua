@@ -169,7 +169,7 @@ function Report.Gather(full)
   return d
 end
 
-local KINDS = { "accept", "turnin", "obj", "fly", "fp", "hearth", "train", "bind", "goto", "grind", "bonus", "special" }
+local KINDS = { "accept", "turnin", "obj", "fly", "fp", "hearth", "train", "bind", "goto", "grind", "bonus", "ah", "special" }
 local KIND = {}; for i, k in ipairs(KINDS) do KIND[k] = i end
 
 -- the data as text: "Beeline report 1.2.2 | built-in gnome-warlock | lvl 30 | Hillsbrad Foothills 50.5,51.8 | step 7 ..."

@@ -56,11 +56,33 @@ local function byMatch(step, objs)
   end
   return loose
 end
+-- Some quests have several unnumbered stops with identical labels (e.g. the
+-- two "Credit" objectives of Valuable Vantages). Matching the first line for
+-- both hides the second stop. Use occurrence order only for a one-to-one set
+-- of identical lines, never for a shared counter or a partially indexed quest.
+local function duplicateLine(step, objs)
+  if #objs < 2 or step.o or not ns.ENGLISH then return end
+  local indices = Engine.ObjStepsOf(step.q)
+  if #indices ~= #objs then return end
+  local list, pos = steps()
+  for n, i in ipairs(indices) do
+    local s = list[i]
+    if s.o or s.unknown or s.match ~= step.match or s.text ~= step.text then return end
+    if s == step then pos = n end
+  end
+  if not pos then return end
+  local label = ns.Util.Countless(objs[1].text)
+  if not label or label == "" or (label ~= step.match and label ~= step.text) then return end
+  for n = 2, #objs do if ns.Util.Countless(objs[n].text) ~= label then return end end
+  return objs[pos]
+end
 function Engine.ObjectiveFor(step, noElim)
   local q = State.Quest(step.q)
   if not q or not q.on then return nil end
   if step.unknown then return nil end -- (the quest's own words, no objective's: the card shows all of the quest's lines)
   local objs = q.objectives
+  local repeated = duplicateLine(step, objs)
+  if repeated then return repeated end
   local byIndex = step.o and objs[step.o]
   if byIndex then
     if not (step.match and ns.ENGLISH) or byIndex.text:lower():find(step.match:lower(), 1, true) then return byIndex end
@@ -337,7 +359,7 @@ end
 function Engine.TrainLevel(s)
   if s.until_ then return tonumber(s.until_) end
   local best
-  for n in tostring(s.text or ""):gmatch("%d+") do n = tonumber(n); if not best or n > best then best = n end end
+  for digits in tostring(s.text or ""):gmatch("%d+") do local n = tonumber(digits); if not best or n > best then best = n end end
   return best
 end
 -- Your XP per second at a level: Forever's pace, as the planner measured it - the median XP an hour of the plan's zone
@@ -528,7 +550,7 @@ local function planIndex()
     c.trainAfter[i] = train
     if s.k == "train" then
       local L = Engine.TrainLevel(s); if L and (not train or L < train) then train = L end
-      local lo; for n in tostring(s.text or ""):gmatch("%d+") do n = tonumber(n); if not lo or n < lo then lo = n end end
+      local lo; for digits in tostring(s.text or ""):gmatch("%d+") do local n = tonumber(digits); if not lo or n < lo then lo = n end end
       c.trainLo[i] = lo
     end
     if s.k == "bind" then table.insert(c.binds, 1, i) end
@@ -943,6 +965,8 @@ function behindYouRaw(s, planOnly)
   end
   if State.IsCompleted(q) then return false end
   if State.OnQuest(q) then
+    -- (the plan has nothing left for you below 60: what you hold is the work, wherever it stands - Engine.logBack)
+    if Engine.logBack then return false end
     -- in your log. Following the plan, or picked up since you joined it: the plan's, wherever it leads
     local j = ns.char.join
     local had = at and j and j.had
@@ -956,7 +980,8 @@ function behindYouRaw(s, planOnly)
     local n = nextStep(q, c, list)
     if not n then return before(i) end
     if not before(n) then return false end
-    if chose then return true end -- (gone past by choice: only a stop on the way brings it back - the solve's, near you)
+    -- (gone past by choice: only a stop on the way brings it back - the solve's, near you)
+    if chose then return true end
     return not (Engine.here ~= nil and list[n].k == "turnin" and list[n].m == Engine.here)
   end
   if s.k ~= "accept" then
@@ -1110,6 +1135,47 @@ function Engine.WaitsOnLog(q, depth)
   if s and #s > 0 then
     for n = 1, #s do if State.IsCompleted(s[n]) then return false end end -- (one of them is in: met)
     for n = 1, #s do if pendingPre(s[n], depth) then return true end end
+  end
+  return false
+end
+-- a quest whose prerequisite is neither handed in nor in your log, but the plan still has that prerequisite's pick-up
+-- to do: the giver has nothing for you until it is taken and handed in. The plan puts prerequisites first, but the live
+-- solve can pass one by (a full log at its pick-up) and then offer the follow-up: Song of the Strider on the card with
+-- A Feast for Buzzards never taken (simulator, gnome mage, Riverglades). All of g, one of s (ns.QUEST_PRE). A
+-- prerequisite with no pick-up on the plan stays gettable, as Engine.PreReachable has it.
+local function pickUpPending(p)
+  if State.IsCompleted(p) or State.OnQuest(p) then return false end
+  local c = planIndex()
+  local a = c.accept[p]
+  if not a then return false end
+  if Engine.Status(a) ~= "done" then return true end
+  local more = c.acceptMore[p]
+  if more then for n = 1, #more do if Engine.Status(more[n]) ~= "done" then return true end end end
+  return false
+end
+local planDepth = 0 -- (a loop in the quest data: past 12 links, not waiting)
+local waitsOnPlan
+function Engine.WaitsOnPlan(q)
+  if planDepth > 12 then return false end
+  planDepth = planDepth + 1
+  local ok, v = pcall(waitsOnPlan, q)
+  planDepth = planDepth - 1
+  if not ok then error(v, 0) end
+  return v
+end
+waitsOnPlan = function(q)
+  local pre = ns.QUEST_PRE and ns.QUEST_PRE[q]
+  if not pre then return false end
+  local g, s = pre.g, pre.s
+  if g then for n = 1, #g do if pickUpPending(g[n]) then return true end end end
+  if s and #s > 0 then
+    local pending = false
+    for n = 1, #s do
+      local p = s[n]
+      if State.IsCompleted(p) or State.OnQuest(p) then return false end
+      if pickUpPending(p) then pending = true end
+    end
+    return pending
   end
   return false
 end
@@ -1462,7 +1528,7 @@ local function statusRaw(i)
       -- before it, but one can be stuck (In Eranikus' Own Words was offered with The Essence of Eranikus's second part
       -- never started - its hand-in blocked). One of another dungeon's is cut above (Engine.Unreachable)
       elseif isTripRoute(BeelineData) and not State.PrereqsMet(s.q) then return "wait"
-      elseif Engine.WaitsOnLog(s.q) then return "wait" end
+      elseif Engine.WaitsOnLog(s.q) or Engine.WaitsOnPlan(s.q) then return "wait" end
     end
     if State.LogFull and State.LogFull() then return "full" end
     return "todo"
@@ -1500,14 +1566,28 @@ local function statusRaw(i)
   elseif k == "bind" then
     local b = GetBindLocation and GetBindLocation()
     if Engine.BoundAt(s, b) then return "done" end
-    -- bound at a later bind stop of the route: that one replaced this one - never back to rebind here
+    -- bound at a later bind stop of the route: that one replaced this one - never back to rebind here. Not when an
+    -- earlier bind stop is that inn too: you are bound from it, and this one is still ahead of you (an orc bound at the
+    -- Crossroads at 30 passed every bind after it - the plan binds there again at 57 - 4 binds of 24 done)
     local c, list = planIndex()
-    for _, j in ipairs(c.binds) do if j > i and Engine.BoundAt(list[j], b) then return "done" end end
+    local earlier = false
+    for _, j in ipairs(c.binds) do if j < i and Engine.BoundAt(list[j], b) then earlier = true; break end end
+    if not earlier then
+      for _, j in ipairs(c.binds) do if j > i and Engine.BoundAt(list[j], b) then return "done" end end
+    end
   elseif k == "bonus" then
     -- a book / collectible: done once it's in your bags or the books addon has it as found
     if s.item and ns.GetItemCount and (ns.GetItemCount(s.item, true) or 0) > 0 then return "done" end
     local found = HandyNotes_ForeverBooksCharDB and HandyNotes_ForeverBooksCharDB.collected
     if s.book and type(found) == "table" and found[s.book] then return "done" end
+  elseif k == "ah" then
+    -- the auction house (Engine.AuctionStops): done once you carry what it lists - kept done when the quests use them up
+    if s.got then return "done" end
+    local all = true
+    for _, it in ipairs(s.items or {}) do
+      if Engine.AHCount(it[2]) < (it[4] or it[3]) then all = false; break end
+    end
+    if all then s.got = true; return "done" end
   elseif k == "train" then
     -- training is the player's call: the plans' training stops are never shown or travelled to (they stay in the plan
     -- files so step numbers - and your saved progress - don't move)
@@ -1551,7 +1631,10 @@ local function statusRaw(i)
     if Engine.Status(j) == "done" then return true end
     return tk ~= nil and t.q ~= nil and t.q > 0 and Engine.BehindYou(t, true)
   end
-  if (k == "goto" or k == "fly" or k == "hearth" or k == "note" or k == "fp" or k == "bind" or k == "train" or k == "bonus") and not (k == "fly" and ns.ChoiceFor and ns.ChoiceFor(i)) then
+  -- (not a flight path: learning one is no travel you made by getting ahead - the plan's later trips fly from it. A human
+  -- 9 who had done Elwynn's quests out of order passed the Stormwind visit, its flight path with it, and every trip to
+  -- Stormwind after that went by Darkshire and the road: 0.65 h over the plan)
+  if (k == "goto" or k == "fly" or k == "hearth" or k == "note" or k == "bind" or k == "train" or k == "bonus" or k == "ah") and not (k == "fly" and ns.ChoiceFor and ns.ChoiceFor(i)) then
     local list, seen, done = steps(), 0, 0
     for j = i + 1, math.min(#list, i + 15) do
       local t = list[j]
@@ -2024,6 +2107,8 @@ end
 -- (how many times the plan was worked out, and how many of those from its first step: ns.Mark keeps them for a slow moment)
 Engine.computeN, Engine.walkN = 0, 0
 local easierLifting -- (Compute looking again with the Easier line raised: once)
+local logBacking -- (Compute looking again with the quests in your log back on the route: once)
+Engine.logBack = false
 function Engine.Compute()
   if next(removed) then settleRemoved() end
   Engine.cappedNow = Engine.Capped() -- (Engine.CardAt reads it: no step on the card for a 60)
@@ -2255,6 +2340,21 @@ function Engine.Compute()
     -- plan - the live solve offers those only near you)
     found = f2 or found
   end
+  -- Batching hand-ins can make the current visit look finished (PastVisit).
+  -- If the first stop after a trip needs work still here, do it before leaving.
+  -- Limit recovery to this visit so older skipped zones stay skipped.
+  if found and strayOn and Engine.here and isTrip(list[found]) and not (ns.ChoiceFor and ns.ChoiceFor(found)) then
+    local j = Engine.VisitFirst(found)
+    local t = j and list[j]
+    if t and t.k == "turnin" and Engine.Status(j) == "notready" and not (offQ and offQ(t.q)) then
+      for k = found-1, math.max(1,found-Engine.VISIT_MAX), -1 do
+        local o = list[k]
+        if isTrip(o) then break end
+        if o.k == "obj" and o.q == t.q and o.m == Engine.here and not o.unknown
+          and not extra(k) and look(k) == "todo" then found = k end
+      end
+    end
+  end
   -- A hand-in not ready, with an objective step of its quest still to do before it (passed below the floor, above, or
   -- however else the look came past it): that objective is the step, not the hand-in "Not finished" in red.
   -- (Only for a hand-in: a later objective of the same quest is work to do as it is; going back for the passed one
@@ -2279,12 +2379,28 @@ function Engine.Compute()
       if hold then Engine.levelHold = list[found]; found = nil end
     end
   end
+  -- (nor for your level: the quests of the zone you are in wait for a level you are close to - within 2 - and the plan's
+  -- next step is a trip or training meant for a level more than 2 above you. Run on, the card took a level 4 who had
+  -- skipped Elwynn's early quests through every trip of the plan - Loch Modan, Darkshore, Redridge - to Ashenvale.
+  -- The first such quest stays on the card ("wait": its level), and the trip after it holds - kill what is around you)
+  if not hold and found and not list[found].q and fallback and fallback < found and Engine.here then
+    local pl = Engine.PlanLevel(found)
+    if pl and pl > lvlNow + 2 then
+      for i = fallback, found - 1 do
+        local t = list[i]
+        if t.q and t.m == Engine.here and (t.k == "accept" or t.k == "obj") and Engine.Status(i) == "wait" then
+          local need = math.max(tonumber(t.minLevel) or 0, Engine.TooHigh(t) or 0)
+          if need > lvlNow and need <= lvlNow + 2 then hold = i; Engine.levelHold = list[found]; found = nil; break end
+        end
+      end
+    end
+  end
   if not hold then Engine.levelHold = nil end
   -- (nothing else to do now but steps that wait, and a quest in your log passed over as a stray - no progress, its visit
   -- one you are past: its step is the work now, never a pick-up that has to wait. At 59 in Stormwind with Marauders of
   -- Darrowshire in the log, its skulls not begun, the card showed Return to Chromie's pick-up, waiting on that very
   -- quest, 12k yd off - mutate sweep, QuestieDB 1.1.11)
-  if not found and not hold and fallback and firstStray then found = firstStray end
+  if not found and not hold and (fallback or Engine.logBack) and firstStray then found = firstStray end
   -- (a pick-up you walked away from is the step again once the walk is past its quest's own next step - that step
   -- needs it - or nothing else is left to do: Engine.Stale)
   if firstStale and not hold then
@@ -2309,6 +2425,27 @@ function Engine.Compute()
       easierLifting = false
       if not ok then error(r, 0) end
       return r
+    end
+  end
+  -- (the plan has nothing left - nothing to do, nothing waiting - below 60, and quests your join passed by are still in
+  -- your log (Engine.BehindYou: held from before the join, or passed by the switch to a zone - ns.Ready's Go - "a stop
+  -- on the way only"): they are the work now, not "route complete". The undead warlock's Winterspring quests, Chillwind
+  -- Horns and Threat of the Winterfall, picked up at 53, were left in the log at 59 with the route used up)
+  if not found and not hold and fallback == nil and not Engine.logBack and not logBacking and ns.char and ns.char.join then
+    local held = false
+    for _, q in State.LogQuests() do if q and q > 0 then held = true; break end end
+    if held then
+      Engine.logBack = true
+      if ns.Why then ns.Why("logback", "the plan is used up below 60: the quests in your log that the switch passed by are the route again") end
+      Engine.StateChanged()
+      if batch then for k in pairs(batch) do batch[k] = nil end end
+      logBacking = true
+      local ok, r = pcall(Engine.Compute)
+      logBacking = false
+      if not ok then error(r, 0) end
+      if r then return r end
+      Engine.logBack = false
+      Engine.StateChanged()
     end
   end
   -- (the floor rises to the first step not done - waiting ones too: they come back from there)
@@ -2443,6 +2580,21 @@ function Engine.ZonesAhead(i, n, lastShort)
   return out
 end
 
+-- Promote only work we can identify in the live log. Preserve quest order
+-- even when an earlier stage is further away or in another zone.
+function Engine.CanBatchObjective(j)
+  local s = steps()[j]
+  if not (s and s.k == "obj" and s.q and s.q > 0 and State.OnQuest(s.q))
+    or s.unknown or s.added or s.inserted or Engine.InsideOf(s) or Engine.Status(j) ~= "todo" then return false end
+  local line = Engine.ObjectiveFor(s)
+  if not line or line.finished then return false end
+  for _, k in ipairs(Engine.ObjStepsOf(s.q)) do
+    if k >= j then break end
+    if Engine.Status(k) ~= "done" then return false end
+  end
+  return true
+end
+
 -- objective steps done in the same spot right before and after this one: shown together on the card (the ones
 -- before too: your kills can hold the card on a later one of them, Engine.SameStop)
 function Engine.Group(i)
@@ -2458,10 +2610,26 @@ function Engine.Group(i)
   end
   local a = i
   while a > 1 and a > i - 8 and here(list[a - 1]) do a = a - 1 end
-  for j = a, i - 1 do if not Engine.IsDone(j) and not dup(list[j]) then out[#out + 1] = j end end
+  for j = a, i - 1 do if Engine.Status(j) == "todo" and not dup(list[j]) then out[#out + 1] = j end end
   for j = i + 1, math.min(#list, i + 8) do
     if not here(list[j]) then break end
-    if not Engine.IsDone(j) and not dup(list[j]) then out[#out + 1] = j end
+    if Engine.Status(j) == "todo" and not dup(list[j]) then out[#out + 1] = j end
+  end
+  -- Other active quests can share this camp despite intervening plan steps.
+  -- Bound extra bars and require a short walk even across ridges or caves.
+  local N = ns.Next
+  if N and N.Enabled() and N.rules.objectives and #out < 3 and s.m and s.x and s.y
+    and not (BeelineData.dungeon or BeelineData.special or Engine.InsideOf(s)) then
+    for j = math.max(1,i-N.HUB_LOOK), math.min(#list,i+N.HUB_LOOK) do
+      local t = list[j]
+      if t.k == "obj" and t.m == s.m and t.q and t.q > 0 and t.q ~= s.q
+        and not (t.unknown or t.added or t.inserted) and State.OnQuest(t.q)
+        and not dup(t) and (ns.Travel.WalkYd(s,t) or math.huge) <= N.OBJECTIVE_RADIUS
+        and not N.QuestOff(t.q) and Engine.CanBatchObjective(j) then
+        out[#out+1] = j
+        if #out >= 3 then break end
+      end
+    end
   end
   return out
 end
@@ -2741,6 +2909,16 @@ function Engine.RefreshInner()
   end
   Engine.here = Engine.HereMap() -- the zone you are in, for this refresh (Engine.BehindYou)
   if Engine.placeReady and Engine.PlaceDue() then Engine.FindPlace() end
+  -- (a flight path close by that you don't have: on the route before the look - Engine.NearbyFlightPaths)
+  if Engine.NearbyFlightPaths and not Engine.finishNow then
+    local ok, added = pcall(Engine.NearbyFlightPaths)
+    if not ok then ns.LogError("fp", added) elseif added and batch then wipe(batch) end
+  end
+  -- (quest items the auction house here sells: a stop at the auctioneer - Engine.AuctionStops)
+  if Engine.AuctionStops and not Engine.finishNow then
+    local ok, added = pcall(Engine.AuctionStops)
+    if not ok then ns.LogError("ah", added) elseif added and batch then wipe(batch) end
+  end
   if Engine.placeReady then Engine.JoinHad() end
   local before = Engine.current
   local beforeStep = before and steps()[before]

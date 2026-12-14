@@ -102,7 +102,9 @@ function Horizon.Solve(P)
     return v
   end
   local need, bit, bit2, planned = {}, {}, {}, {}
+  local maxLoad = load0
   for i, s in ipairs(stops) do
+    maxLoad = maxLoad + math.max(0, s.load or 0)
     bit[i] = 2 ^ (i - 1); bit2[i] = bit[i] * 2
     local list = {}
     for _, id in ipairs(s.needs or {}) do if idx[id] then list[#list + 1] = idx[id] end end
@@ -116,6 +118,7 @@ function Horizon.Solve(P)
   -- follow the plan; after each stop taken, the waiting ones are tried again, earliest first. -> seconds, and the
   -- order (when asked for)
   -- (hot path - thousands of calls a solve: helpers made once here, sharing the tail's state tt, tat, tm, tld, torder, tnp)
+  local CK = P.clock
   local pending = {}
   local tt, tat, tm, tld, torder, tnp = 0, 0, 0, 0, nil, 0
   local function can(j)
@@ -125,7 +128,7 @@ function Horizon.Solve(P)
     return true
   end
   local function take(j)
-    tt = tt + trip(tat, j) + (stops[j].service or 0)
+    if not CK then tt = tt + trip(tat, j) + (stops[j].service or 0) end
     tat, tm, tld = j, tm + bit[j], tld + (stops[j].load or 0)
     if torder then torder[#torder + 1] = j end
   end
@@ -141,7 +144,6 @@ function Horizon.Solve(P)
   -- plan from there to the anchor (stop.R / ex.R: its clock, less what is already done), less what each stop the
   -- window did past r saves the plan (stop.save: its detour there and itself). Every step of the plan past r counts,
   -- in the window or not - the window's stops are only the ones the solve may reorder.
-  local CK = P.clock
   local EX = n + 2
   local ex1 = CK and CK.ex
   local function tailClock(mask, last)
@@ -163,7 +165,9 @@ function Horizon.Solve(P)
     return v
   end
   local function tail(mask, last, load, order)
-    if CK and not order then return tailClock(mask, last) end
+    -- The clock estimates time only. When pickups compete for slots, replay the
+    -- remaining mandatory stops before accepting a score (without pricing more trips).
+    if CK and not order and maxLoad <= cap then return tailClock(mask, last) end
     tt, tat, tm, tld, torder, tnp = 0, last, mask, load, order, 0
     for x = 1, np0 do
       local j = planned[x]
@@ -174,6 +178,7 @@ function Horizon.Solve(P)
     if tnp > 0 then drain() end
     torder = nil
     if tnp > 0 then for k = tnp, 1, -1 do pending[k] = nil end; return huge end -- (stops that can never be done: infeasible)
+    if CK then return tailClock(mask, last) end
     return tt + trip(tat, ANCHOR)
   end
   -- the planned stops a stop passes over (out of plan order): of those before it in the plan (rank[i] of them, the
@@ -292,14 +297,7 @@ function Horizon.Solve(P)
     for q = #chain, 1, -1 do order[#order + 1] = chain[q] end
   end
   local chosen = #order
-  tail(best.mask, best.last, best.load, order)
-  -- (with the clock the tail isn't played out to score: planned stops the plan-order pass couldn't fit follow in plan
-  -- order)
-  if CK then
-    local inOrder = {}
-    for _, i in ipairs(order) do inOrder[i] = true end
-    for x = 1, np0 do local j = planned[x]; if not inOrder[j] then order[#order + 1] = j end end
-  end
+  if tail(best.mask, best.last, best.load, order) == huge then return { seq = {}, score = -huge } end
   local seq = {}
   for q, i in ipairs(order) do seq[q] = stops[i] end
   -- the stops left out (prizes not worth it now): for the card's "later" line

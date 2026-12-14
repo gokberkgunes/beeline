@@ -264,6 +264,7 @@ devGround0 = function(i, g)
     return "In your log: handed in where it costs least" .. sv, "A quest you picked up on the way, handed in where it costs least.", both
   elseif k == "insert" then
     if s.k == "fp" then return "A flight path on your way, for later", "A flight path on your way: the plan flies from here later.", nil end
+    if s.k == "ah" then return "Bought here, not farmed later", "Items your next quests ask you to collect: carried when you take the quest, they count at once. Not listed? Mark this done and farm them as planned.", nil end
     if s.k == "turnin" then return "Finished: hand it in as you pass" .. sv, "A quest you finished: handed in as you pass.", both end
     return "Added on your way" .. sv, "A stop added to your route where it costs least.", both
   elseif k == "focus" then

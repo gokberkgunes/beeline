@@ -266,6 +266,7 @@ end
 function BUILD.auto(p)
   header(p, "Quests")
   toggle(p, "Accept and hand in quests", "autoQuest", "Never picks a reward for you. Shift: do it yourself.")
+  toggle(p, "Buy quest items at the auction house", "buyAH", "Meat, cloth and the like your next quests ask for, when you pass an auction house. Saves farming them.")
   toggle(p, "Take route flights", "autoFly", "Only flights you know. Shift: choose yourself.")
   header(p, "Route")
   toggle(p, "Adapt to where I am", "smartNext", "Reorders nearby steps to save walking. Off: fixed order.")

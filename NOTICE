@@ -30,6 +30,7 @@ LICENSING
        addon/Beeline/FlightMasters.lua
        addon/Beeline/FunCandidates.lua
        addon/Beeline/Vendors.lua
+       addon/Beeline/AuctionData.lua
        addon/Beeline/TravelData.lua
        addon/Beeline_NavEK/, addon/Beeline_NavKalimdor/   the outdoor walk maps (their hostile-spawn layer)
 

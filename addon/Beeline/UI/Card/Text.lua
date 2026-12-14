@@ -66,6 +66,9 @@ function Card.Describe(s)
   elseif s.k == "fp" then
     title = verb .. (s.fp and (" - " .. s.fp) or "")
     detail = s.npc and ("talk to " .. s.npc) or nil
+  elseif s.k == "ah" then
+    title = verb .. " " .. (s.text or "buy quest items")
+    detail = s.npc and ("talk to " .. s.npc) or nil
   elseif s.k == "bind" then
     title = verb .. (s.bind and (" in " .. s.bind) or "")
     detail = s.npc and ("talk to " .. s.npc) or nil
@@ -147,7 +150,7 @@ end
 -- the step keeps the step's own title.
 -- -> trip, legs; nil
 local LEG_KIND = { fly = "fly", via = "fly", onflight = "fly", ride = "ride", boat = "boat", aboard = "boat", hearth = "hearth" }
-local TRIP_LONG = { fly = true, boat = true, hearth = true, spell = true, via = true }
+local TRIP_LONG = { unreachable = true, fly = true, boat = true, hearth = true, spell = true, via = true }
 function Card.TripHead(s)
   if not (s and s.k ~= "hearth" and ns.Engine.TravelFor) then return nil end
   if ns.Engine.view and s.k ~= "fly" then return nil end

@@ -169,7 +169,7 @@ local NO_HEARTH, HEARTH_OK = { hearth = false }, { hearth = true }
 -- comes back as a trip only when a known flight is clearly quicker than the long walk (ns.Travel.Shortcut).
 -- Memoized per step and situation (position to a few yards, level, known flight paths, flying/sailing, hearthstone,
 -- current trip): card, arrow and pins ask on every refresh and a trip costs ~15 ms.
-local tripMemo = {}
+local tripMemo, tripList = {}, nil
 -- (the situation, as values compared in place: no key string per ask)
 local function tripSame(m, pm, fx, fy, L, n, onTaxi, aboard, bind, last, bm, rejoin, ready)
   return m[2] == pm and m[3] == fx and m[4] == fy and m[5] == L and m[6] == n and m[7] == onTaxi and m[8] == aboard and m[9] == bind
@@ -178,7 +178,7 @@ end
 function Engine.TravelFor(s)
   if not s then return nil end
   local pm, px, py = ns.State.Position()
-  local n = State.KnownTaxiCount()
+  local n = State.taxiGen
   local okB, b = pcall(GetBindLocation)
   local fx, fy = px and math.floor(px * 400) or "-", py and math.floor(py * 400) or "-"
   local L, onTaxi, aboard = UnitLevel("player") or 0, ns.Is(UnitOnTaxi, "player"), ns.Arrow and ns.Arrow.aboard
@@ -186,10 +186,15 @@ function Engine.TravelFor(s)
   local bm = (ns.char and ns.char.boundAt and ns.char.boundAt.m) or "-"
   local rejoin = ns.Next and ns.Next.rejoin and ns.Next.rejoin.trip ~= nil
   local ready = (ns.HearthCooldown and ns.HearthCooldown()) == 0 -- (the stone ready or not: the seconds left are worked out, no game call)
+  local list = BeelineData and BeelineData.steps
+  if tripList ~= list then tripList, tripMemo = list, {} end
+  local gen, planned, state = list and list._gen, Engine.planned, Engine.stateGen
   local m = tripMemo[s]
-  if m and tripSame(m, pm, fx, fy, L, n, onTaxi, aboard, bind, last, bm, rejoin, ready) then return m[1] end
+  if m and m.gen == gen and m.planned == planned and m.state == state
+    and tripSame(m, pm, fx, fy, L, n, onTaxi, aboard, bind, last, bm, rejoin, ready) then return m[1] end
   local v = Engine.TravelForUncached(s)
-  tripMemo[s] = { v, pm, fx, fy, L, n, onTaxi, aboard, bind, last, bm, rejoin, ready }
+  tripMemo[s] = { v, pm, fx, fy, L, n, onTaxi, aboard, bind, last, bm, rejoin, ready,
+    gen = gen, planned = planned, state = state }
   -- (a fresh answer: the arrow follows when its first leg is not the one it points along - UI/Arrow.lua)
   if ns.Arrow and ns.Arrow.TripChanged then ns.Arrow.TripChanged(s, v) end
   return v
@@ -258,6 +263,12 @@ function Engine.TravelForUncached(s)
           if legs and ns.Next and ns.Next.rejoin and ns.Next.rejoin.trip then
             for _, l in ipairs(legs) do if l.m and l.m ~= tm then legs = nil; break end end
           end
+        end
+        -- The fallback below only compares riding and local flights. Neither can
+        -- reach a different world if the graph found no usable crossing.
+        if ai ~= bi and not (legs and legs[1]) then
+          local text = "No known crossing to " .. (tname or "the destination")
+          return { how = "unreachable", text = text, legs = { { how = "unreachable", text = text } } }
         end
         if legs and legs[1] then
           -- already on the boat of the first leg: that leg is done, sit tight

@@ -59,7 +59,7 @@ local function footQuick(am, ax, ay, bm, bx, by)
 end
 -- the key's tail: your flight paths, level and bind (taken once per InsertStop pass and frame)
 local function footTail()
-  local n = State.KnownTaxiCount()
+  local n = State.taxiGen
   local okB, bind = pcall(GetBindLocation)
   return n .. ":" .. (UnitLevel("player") or 0) .. ":" .. tostring(okB and bind)
 end
@@ -314,7 +314,11 @@ function Engine.MergeSideTrips()
   -- you in the flight master's own zone, on a stretch you cover on the ground
   -- (each flight point of a zone on its own: of Mount Hyjal's two, the one by the trip - Tainted Foothills by Ketharas -
   -- whether you have the other or not; a route's "fp" step without a flight master stands for its zone's)
-  local have = {}; for _, s in ipairs(steps()) do if s.k == "fp" and s.m then have[s.npc and (s.m .. ":" .. s.npc) or s.m] = true end end
+  -- (a route's fp step the card passed - done, the point still unknown - stands for nothing: the stop goes in as any other)
+  local have = {}
+  for i, s in ipairs(steps()) do
+    if s.k == "fp" and s.m and Engine.Status(i) ~= "done" then have[s.npc and (s.m .. ":" .. s.npc) or s.m] = true end
+  end
   for m, list in pairs(ns.FLIGHT or {}) do
     ns.MaybeYield()
     local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(m)
@@ -334,6 +338,146 @@ function Engine.MergeSideTrips()
   return added > 0
 end
 -- (after a login or a route change: Engine.PASSES)
+
+-- A flight path of your side's in the zone you are in that you don't have yet, within a few minutes' detour of where you
+-- and the route go: it goes on the route where it costs least, at once - not only at a login or a route change. The
+-- plan's later trips fly from it (a human 9 passed Stormwind's: every trip to Stormwind after went by Darkshire). Asked
+-- at each refresh (Engine.RefreshInner), once per flight master, 250 yd of your spot and set of flight paths known.
+Engine.FP_NEAR_YARDS = 1200 -- the most detour (yards on the ground) a flight path is worth: about 3 min on foot
+local fpTried = {}
+function Engine.NearbyFlightPaths()
+  local m = Engine.here
+  local fms = m and ns.FLIGHT and ns.FLIGHT[m]
+  if not fms or not Engine.current or not (ns.Travel and ns.Travel.KnowsFlightPoint) then return false end
+  if ns.Is(UnitOnTaxi, "player") or ns.Is(IsInInstance) then return false end
+  local px, py, pinst = HBD:GetPlayerWorldPosition()
+  if not px then return false end
+  local added = false
+  local list = steps()
+  for _, f in ipairs(fms) do
+    if f[3] and not ns.Travel.KnowsFlightPoint(m, f[3]) then
+      local cell = table.concat({ m, f[3], math.floor(px / 250), math.floor(py / 250), State.taxiGen or 0, #list }, ":")
+      if not fpTried[cell] then
+        fpTried[cell] = true
+        -- (the route has it still to do: its own step, or one put in before)
+        local onRoute = false
+        for i, s in ipairs(list) do
+          if s.k == "fp" and s.m == m and (s.npc == nil or s.npc == f[3]) and Engine.Status(i) ~= "done" then onRoute = true; break end
+        end
+        if not onRoute then
+          local zn = ns.Util.ZoneEN(m)
+          local at = Engine.InsertStop({ k = "fp", npc = f[3], m = m, x = f[1], y = f[2], zone = zn, r = 8, inserted = true,
+            note = "A flight path you do not have yet - saves trips later." }, px, py, pinst,
+            { maxCost = Engine.FP_NEAR_YARDS, onMap = m, dupOk = true, why = "a flight path you do not have, close by" })
+          if at then
+            added = true
+            list = steps()
+            if ns.Why then ns.Why("fp", "flight path " .. tostring(f[4] or f[3]) .. " added at step " .. at .. ": close by, and you do not have it") end
+          end
+        end
+      end
+    end
+  end
+  return added
+end
+
+-- Buying quest items at the auction house (ns.db.buyAH, on by default; AuctionData.lua). In a city of your side with
+-- an auction house, the trade goods and reagents your next quests ask you to collect (Bear Meat, Silk Cloth...) go on
+-- one stop at the auctioneer, where it costs least, when it is a short detour. Bought, they count for the quest the
+-- moment you take it: its collecting step reads done, the farming is saved. One you couldn't get (marked done short)
+-- is farmed as planned and not asked for again for AH_RETRY_SEC.
+Engine.AH_NEAR_YARDS = 600   -- the detour (yards on the ground) a visit to the auction house is always worth
+Engine.AH_YARDS_PER_SEC = 3  -- and this much more per second of farming it saves (about half of it, on foot)
+Engine.AH_MAX_YARDS = 2400   -- but never more than this
+Engine.AH_MIN_SAVE_SEC = 420 -- a visit must save at least this much farming: 3 min let undead rogues buy Silverpine's worg hearts at 14,
+                             -- which put them a level ahead of the plan and 1.5 h slower to 60 (the plan passes what you outlevel)
+Engine.AH_AHEAD_LEVELS = 6   -- collecting steps up to this many levels above you go on the list
+Engine.AH_RETRY_SEC = 3600   -- an item the auction house didn't have is asked for again after this long
+local ahTried = {}
+local function ahCount(id) local f = ns.GetItemCount or GetItemCount; return (f and id and tonumber(f(id))) or 0 end
+Engine.AHCount = ahCount
+-- -> the steps' items still to get, in route order: { { name, id, count }... } (count: what you still need), and the
+-- seconds of farming the plan has for them
+function Engine.ShoppingList(from)
+  local items = ns.AH_ITEMS
+  if not items then return {} end
+  local list = steps()
+  local me = UnitLevel and UnitLevel("player") or 1
+  local miss = ns.char and ns.char.ahMiss or {}
+  local now = time and time() or 0
+  local need, order, work = {}, {}, {}
+  for i = from or Engine.current or 1, #list do
+    local s = list[i]
+    local id = s.k == "obj" and s.match and items[s.match]
+    if id and s.q and not State.IsCompleted(s.q) and not (miss[s.match] and now - miss[s.match] < Engine.AH_RETRY_SEC) then
+      local L = tonumber(Engine.PlanLevel and Engine.PlanLevel(i)) or tonumber(s.lvl) or me
+      if L <= me + Engine.AH_AHEAD_LEVELS and Engine.Status(i) ~= "done" then
+        local n = tonumber((s.text or ""):match("(%d+)")) or 1
+        if not need[s.match] then need[s.match] = 0; order[#order + 1] = s.match end
+        need[s.match] = need[s.match] + n
+        work[s.match] = (work[s.match] or 0) + (tonumber(s.work) or 0)
+      end
+    end
+  end
+  local out, saved = {}, 0
+  for _, name in ipairs(order) do
+    local short = need[name] - ahCount(items[name])
+    if short > 0 then out[#out + 1] = { name, items[name], short }; saved = saved + work[name] * short / need[name] end
+  end
+  return out, saved
+end
+function Engine.AuctionStops()
+  if not (ns.db and ns.db.buyAH ~= false) or not Engine.current or not ns.AUCTIONEERS then return false end
+  local m = Engine.here
+  local side = State.MySide and State.MySide()
+  local here = m and side and ns.AUCTIONEERS[side] and ns.AUCTIONEERS[side][m]
+  local list = steps()
+  -- an auction house stop marked done short: what it didn't have waits (ns.char.ahMiss) - the farming is the plan's
+  ns.char.ahMiss = ns.char.ahMiss or {}
+  for i, s in ipairs(list) do
+    if s.k == "ah" and s.items and not s.missNoted and Engine.Status(i) == "done" then
+      s.missNoted = true
+      for _, it in ipairs(s.items) do if ahCount(it[2]) < (it[4] or it[3]) then ns.char.ahMiss[it[1]] = time and time() or 0 end end
+    end
+  end
+  if not here or ns.Is(UnitOnTaxi, "player") or ns.Is(IsInInstance) then return false end
+  for i, s in ipairs(list) do if s.k == "ah" and Engine.Status(i) ~= "done" then return false end end
+  local px, py, pinst = HBD:GetPlayerWorldPosition()
+  if not px then return false end
+  local cell = table.concat({ m, math.floor(px / 250), math.floor(py / 250), UnitLevel and UnitLevel("player") or 0, #list }, ":")
+  if ahTried[cell] then return false end
+  ahTried[cell] = true
+  local want, saved = Engine.ShoppingList()
+  if #want == 0 or saved < Engine.AH_MIN_SAVE_SEC then return false end
+  -- the auctioneer nearest you
+  local best, bd
+  for _, a in ipairs(here) do
+    local ax, ay = HBD:GetWorldCoordinatesFromZone(a[1], a[2], m)
+    local d = ax and math.sqrt((ax - px) ^ 2 + (ay - py) ^ 2)
+    if d and (not bd or d < bd) then best, bd = a, d end
+  end
+  if not best then return false end
+  local words, items = {}, {}
+  for _, it in ipairs(want) do
+    words[#words + 1] = it[3] .. " " .. it[1]
+    -- { name, id, count to buy, count to have in bags }
+    items[#items + 1] = { it[1], it[2], it[3], it[3] + ahCount(it[2]) }
+  end
+  -- (on this visit to the city: before the route's next trip or its first step elsewhere - the cheapest gap of the whole
+  -- route was the next visit, 40 levels on)
+  local last = #list
+  for j = Engine.current, #list do
+    local s = list[j]
+    if j > Engine.current and (isTrip(s) or (s.m and s.m ~= m)) then last = j; break end
+  end
+  local zn = ns.Util.ZoneEN(m)
+  local at = Engine.InsertStop({ k = "ah", npc = best[3], m = m, x = best[1], y = best[2], zone = zn, r = 8, inserted = true,
+    text = "Buy " .. table.concat(words, ", "), items = items,
+    note = "For quests ahead: bought, they count the moment you take the quest - no farming. Not listed? Mark this done." },
+    px, py, pinst, { maxCost = math.min(Engine.AH_MAX_YARDS, Engine.AH_NEAR_YARDS + saved * Engine.AH_YARDS_PER_SEC), onMap = m, dupOk = true, maxIndex = last, why = "quest items the auction house sells" })
+  if at and ns.Why then ns.Why("ah", "auction house added at step " .. at .. ": " .. table.concat(words, ", ")) end
+  return at ~= nil
+end
 
 -- the hand-in spots (BeelineEnders) of the quests in your log: the list covers every quest you could take
 -- (~1000), so walk your log (at most 40) and look each one up instead of asking the game about all of them

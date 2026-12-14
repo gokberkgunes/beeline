@@ -31,6 +31,7 @@ Style.KIND = {
   train = { icon = "icon-train", color = { 0.58, 1.0, 0.62 }, verb = "Train" },
   grind = { icon = "icon-grind", color = { 1.0, 0.47, 0.42 }, verb = "Grind" },
   note = { icon = "icon-note", color = { 0.8, 0.84, 0.92 }, verb = "" },
+  ah = { icon = "icon-loot", color = { 1.0, 0.82, 0.3 }, verb = "Auction house:" },
   bonus = { icon = "icon-loot", color = { 0.98, 0.62, 0.95 }, verb = "Bonus:" },
 }
 for k, m in pairs(Style.KIND) do m.key = k end

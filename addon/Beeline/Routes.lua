@@ -155,8 +155,8 @@ function ns.RouteById(id) for _, r in ipairs(ns.Routes()) do if r.id == id then 
 -- a path's zones in order, each once ("Wetlands > Ashenvale > Wetlands" -> Wetlands, Ashenvale)
 local function zoneOrder(legs)
   local out, seen = {}, {}
-  for z in (legs or ""):gmatch("[^>]+") do
-    z = z:gsub("^%s+", ""):gsub("%s+$", "")
+  for part in (legs or ""):gmatch("[^>]+") do
+    local z = part:gsub("^%s+", ""):gsub("%s+$", "")
     if z ~= "" and not seen[z] then seen[z] = true; out[#out + 1] = z end
   end
   return out

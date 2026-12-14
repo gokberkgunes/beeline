@@ -332,7 +332,7 @@ function ns.ZoneChoices()
   local pm, px, py
   if ns.State and ns.State.Position then pm, px, py = ns.State.Position() end
   local cx, cy = px and math.floor(px * 20), py and math.floor(py * 20)
-  local n = ns.State and ns.State.KnownTaxiCount and ns.State.KnownTaxiCount()
+  local n = ns.State and ns.State.taxiGen
   local plan, ret = BeelinePlan, ns.char and ns.char.returnTo
   local a = zcAt
   if zcMemo and a[1] == zcGen and a[2] == level and a[3] == d and a[4] == (d and d.zoneRoute) and a[5] == (d and d.zoneName) and a[6] == here
@@ -478,7 +478,7 @@ local function tripKey(r)
   local pm, px, py
   if ns.State and ns.State.Position then pm, px, py = ns.State.Position() end
   if not (pm and px) then return nil end
-  local n = ns.State.KnownTaxiCount()
+  local n = ns.State.taxiGen
   return tostring(r.id) .. ":" .. pm .. ":" .. math.floor(px * 20) .. ":" .. math.floor(py * 20) .. ":" .. n .. ":" .. ((UnitLevel and UnitLevel("player")) or 0), pm, px, py
 end
 local function firstPlace(r)
@@ -660,6 +660,7 @@ function Ready.Go(o)
   ns.char.readyPrev = { join = copy(old) or false }
   ns.char.readyAuto = { zone = o.zone, level = L, xp = o.xp, need = o.need }
   ns.char.join = { plan = ns.planKey.starter, level = L, seen = L, at = E.Key(o.at), had = old and old.had }
+  E.logBack = false -- (a new place in the plan: what it has left is looked at again)
   if E.JoinHad and not ns.char.join.had then E.JoinHad() end
   E.ResetFloor(); E.StateChanged()
   if ns.ZoneCountsChanged then ns.ZoneCountsChanged() end
@@ -674,6 +675,7 @@ function Ready.Stay()
   local E = ns.Engine
   local prev = ns.char.readyPrev
   ns.char.join = (prev and prev.join) or nil
+  E.logBack = false -- (a new place in the plan: what it has left is looked at again)
   ns.char.readyPrev, ns.char.readyAuto = nil, nil
   ns.char.readyNo = ns.char.readyNo or {}
   ns.char.readyNo[a.zone] = (UnitLevel and UnitLevel("player")) or 1

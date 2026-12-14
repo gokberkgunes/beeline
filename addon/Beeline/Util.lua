@@ -127,7 +127,14 @@ function Util.PlanRoute()
   return (ns.ResolvePath and ns.ResolvePath(ns.char and ns.char.returnTo)) or (ns.MainRoutes and ns.MainRoutes()[1])
 end
 
-function ns.Nope(q) return q and ns.char and ns.char.nope and ns.char.nope[q] end
+-- (and a quest the game no longer offers, by QuestieDB: QuestData.lua QUEST_GONE - the built-in plans still had the
+-- Hinterlands and Feralas Missions, whose givers have nothing on Forever. One you already hold stays yours)
+function ns.Nope(q)
+  if not q then return nil end
+  if ns.char and ns.char.nope and ns.char.nope[q] then return ns.char.nope[q] end
+  if ns.QUEST_GONE and ns.QUEST_GONE[q] and not (ns.State and ns.State.OnQuest and ns.State.OnQuest(q)) then return true end
+  return nil
+end
 
 -- a route title or its legs ("Durotar > The Barrens", "Darkshore - Ashenvale"; a title saved before 3.8.1 has a
 -- middle dot) -> the zones split by ">": gmatch("[^>]+") over it

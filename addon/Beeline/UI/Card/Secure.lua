@@ -106,7 +106,7 @@ end
 
 function Card.SetButtons(s)
   local cur = f.cur
-  local who = s and (s.target or ((s.k == "accept" or s.k == "turnin" or s.k == "bind" or s.k == "fp" or s.k == "train") and s.npc))
+  local who = s and (s.target or ((s.k == "accept" or s.k == "turnin" or s.k == "bind" or s.k == "fp" or s.k == "train" or s.k == "ah") and s.npc))
   who = Card.LocalTarget(s, who)
   local item = s and s.k ~= "bonus" and s.item -- books are looted, not used
   -- no item of the step's own: the button starts the quest an item in your bags offers (ns.ItemQuests)

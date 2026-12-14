@@ -28,7 +28,7 @@ Next.BEHIND_WORK = 150  -- seconds: an objective's work and the way to it, for a
 Next.DISMISS_SECS = 900 -- "not now" on a while-you're-here stop: its quest stays off the card for this long (Next.Dismiss)
 Next.dismissed = {}      -- "q:<quest>" (or a step key, for a step with no quest) -> { t = time(), m, inst, lvl, prog } (ns.char.notNow)
 Next.RESOLVE = 2        -- seconds: re-solve at least this often while things change
-Next.SERVICE = { accept = 8, turnin = 10, obj = 90, fp = 15, train = 40, bind = 15, ["goto"] = 5 }
+Next.SERVICE = { accept = 8, turnin = 10, obj = 90, fp = 15, ah = 90, train = 40, bind = 15, ["goto"] = 5 }
 -- (a "go to" step - a dungeon run, a place to be - is a commitment, not a stop to fit in: it stays where the plan has it)
 Next.KIND = { accept = true, turnin = true, obj = true, fp = true, train = true, bind = true }
 -- what a vendor visit is worth by free bag slots (seconds): at 0 every kill's loot is lost
@@ -36,7 +36,7 @@ Next.BAG_PRIZE = { [0] = 900, [1] = 500, [2] = 300, [3] = 200, [4] = 120, [5] = 
 
 function Next.Enabled() return ns.db and ns.db.smartNext ~= false end
 -- the special rules on top of the solve, each one switch (measured with the pick audit: tools/pick-audit.js --addon)
-Next.rules = { readyFirst = true, behindTravel = true, behindAhead = true, localBlock = true, visitNear = true, visitHere = true, pickupFirst = true, returnPickup = true, behind = true, belowFloor = true, ownAtFrom = true,
+Next.rules = { objectives = true, hub = true, readyFirst = true, behindTravel = true, behindAhead = true, localBlock = true, visitNear = true, visitHere = true, pickupFirst = true, returnPickup = true, behind = true, belowFloor = true, ownAtFrom = true,
   commit = true, atGiver = true } -- (commit: Next.commit, the card holds the work it shows - docs/research/live-routing.md;
   -- atGiver: Next.AtGiver, the plan's work at the quest-giver you stand at first)
 
@@ -46,31 +46,26 @@ Next._wpos = wpos
 
 -- seconds from place a to place b ({ w = {x, y, inst}, m, x, y }): a straight line at your speed (OFFNET for the way
 -- round things); far or across the sea, the trip planner's estimate (~30 ms a search), asked once per place you set out
--- from and zone you go to - other stops in that zone add their straight line from the first. "From" is a plan step or
+-- from and destination cell - nearby stops add the walk from the first. "From" is a plan step or
 -- your spot to the nearest 250 yd. Remembered until you learn a flight path, mount up or level (priceSig).
 local function speedNow() return (ns.Travel and ns.Travel.Speed and ns.Travel.Speed()) or 7 end
 local OFFNET = ns.Travel.OFFNET -- (a straight line's yards count this much longer: Travel.WalkSecs)
-local function knownTaxiCount() return ns.State.KnownTaxiCount() end
 -- what a remembered trip or price depends on besides the plan: known flight paths, speed, level (the trip planner
 -- avoids zones far above you). Taken once per solve (Next.Pick); outside a solve, each call.
 local sigNow
 -- (and your hearthstone: ready and where it takes you - a trip from where you stand may start with it)
 local function hearthSig()
   local inn = (ns.HearthCooldown and ns.HearthCooldown()) == 0 and ns.Travel.HearthInn and ns.Travel.HearthInn()
-  return inn and (inn.m .. "," .. inn.x .. "," .. inn.y) or "-"
+  return inn and (inn.m .. "," .. inn.x .. "," .. inn.y .. "," .. ns.Travel.HearthValue()) or "-"
 end
 local function priceSig()
-  return sigNow or (knownTaxiCount() .. ":" .. speedNow() .. ":" .. ((UnitLevel and UnitLevel("player")) or 1) .. ":" .. hearthSig())
+  return sigNow or (ns.State.taxiGen .. ":" .. speedNow() .. ":" .. ((UnitLevel and UnitLevel("player")) or 1) .. ":" .. hearthSig())
 end
--- Your hearthstone in the solve's far trips: any of them may start with it (it is one trip's, but a window seldom holds
--- two far ones - and from where you stand only, a stop close by first would look like it lost the stone), not while
--- a stop of the plan's is around you in your zone (Engine.HearthOk's rule: set per solve, Next.hearthFromHere; the
--- trips remembered are dropped when it changes)
-Next.hearthFromHere = true
-local zoneHearth = true
+-- Keep the two prices separate. Rejoining is evaluated before the solver gathers nearby
+-- work, so it must never inherit the previous solve's decision about the hearthstone.
 local NO_HEARTH = { hearth = false }
 local zoneMemo, zoneTaxi, startKeys = setmetatable({}, { __mode = "k" }), nil, 0
-local function travelSecs(a, b)
+local function travelSecs(a, b, hearth)
   local wa, wb = a.w, b.w
   if not (wa and wb) then return 600 end
   local speed = (ns.Travel and ns.Travel.Speed and ns.Travel.Speed()) or 7
@@ -86,17 +81,17 @@ local function travelSecs(a, b)
     if yd < 900 or not (ns.Travel and ns.Travel.Plan) then return yd * OFFNET / speed end
   end
   local n = priceSig()
-  if zoneTaxi ~= n or zoneHearth ~= Next.hearthFromHere then zoneMemo = setmetatable({}, { __mode = "k" }); zoneTaxi, startKeys, zoneHearth = n, 0, Next.hearthFromHere end
-  local from = a.st or ("at:" .. math.floor(wa[1] / 250) .. ":" .. math.floor(wa[2] / 250) .. ":" .. tostring(wa[3]))
-  -- (another zone: one trip per zone, plus the walk from its first stop; the same zone: each far stop on its own - a
-  -- remembered stop on the far side of a big zone would make a nearer one look as far as that, and then some)
-  local to = (a.m and b.m and a.m ~= b.m) and b.m or b.st or b
+  if zoneTaxi ~= n then zoneMemo = setmetatable({}, { __mode = "k" }); zoneTaxi, startKeys = n, 0 end
+  local from = a.st or ("at:" .. tostring(a.m) .. ":" .. math.floor(wa[1] / 250) .. ":" .. math.floor(wa[2] / 250) .. ":" .. tostring(wa[3]))
+  -- Camps across a zone may have entirely different approaches. Only share a search
+  -- within a 250 yard cell, and never across a map boundary or a change in hearth policy.
+  local to = (hearth and "h:" or "n:") .. tostring(b.m) .. ":" .. math.floor(wb[1] / 250) .. ":" .. math.floor(wb[2] / 250) .. ":" .. tostring(wb[3])
   local row = zoneMemo[from]
   local e = row and row[to]
-  if e then return e.secs + ((to == b.m and e.w[3] == wb[3]) and straight(e.w, wb) or 0) end
+  if e then return e.secs + straight(e.w, wb) end
   local v = 1800 -- (no way known: as good as unreachable for a window)
   if ns.Travel and ns.Travel.Plan and a.m and b.m then
-    local ok, legs, secs = ns.Call(ns.Travel.Plan, { m = a.m, x = a.x, y = a.y }, { m = b.m, x = b.x, y = b.y }, not Next.hearthFromHere and NO_HEARTH or nil)
+    local ok, legs, secs = ns.Call(ns.Travel.Plan, { m = a.m, x = a.x, y = a.y }, { m = b.m, x = b.x, y = b.y }, not hearth and NO_HEARTH or nil)
     if ok and legs and secs then v = secs end
   end
   do
@@ -2111,7 +2106,8 @@ function Next.RejoinLoses(list, planned, j0, here)
     for j = a + 1, b - 1 do if E.Status(j) == "done" then t = t - saveOf(list[j]) end end
     return t
   end
-  local plan = travelSecs(here, at(k1)) + serviceOf(list[k1]) + span(k1, jn)
+  local hearth = E.HearthOk(list[planned], here.m, here.x, here.y)
+  local plan = travelSecs(here, at(k1), hearth) + serviceOf(list[k1]) + span(k1, jn)
   local first
   if back then
     -- (the steps here first: j0, then each of the others at its own detour from the way on to k1; the plan from k1 on
@@ -2120,9 +2116,9 @@ function Next.RejoinLoses(list, planned, j0, here)
     for j = j0 + 1, jend do
       if located(j) and E.Status(j) == "todo" and not waits(j) then local v = saveOf(list[j]); saved = saved + v; walk = walk + v end
     end
-    first = travelSecs(here, at(j0)) + serviceOf(list[j0]) + walk + travelSecs(at(j0), at(k1)) + serviceOf(list[k1]) + span(k1, jn) - saved
+    first = travelSecs(here, at(j0)) + serviceOf(list[j0]) + walk + travelSecs(at(j0), at(k1), hearth) + serviceOf(list[k1]) + span(k1, jn) - saved
   else
-    first = travelSecs(here, at(j0)) + serviceOf(list[j0]) + span(j0, jend) + travelSecs(at(jend), at(k1)) + serviceOf(list[k1])
+    first = travelSecs(here, at(j0)) + serviceOf(list[j0]) + span(j0, jend) + travelSecs(at(jend), at(k1), hearth) + serviceOf(list[k1])
       + span(k1, ep) + travelSecs(at(ep), at(jn)) + serviceOf(list[jn])
   end
   if ns.Why then ns.Why("next", string.format("rejoin at step %d before the trip: %.0f s here first, %.0f s the plan's way%s", j0, first, plan, back and " (a step here waits on the trip: the plan comes back)" or "")) end
@@ -2245,17 +2241,21 @@ local function solveStops(c)
   -- (one the plan comes back here for says so on the card: "pick it up before you head out")
   if pf and back and byStep[pf] then byStep[pf].pickupFirst = true end
   c.pf = pf
-  if #c.stops == 0 then return false end
+  if #c.stops == 0 then
+    local j = Next.HubStop(c, c.planned)
+    if not j or not c.add(j, {opt=true}) then return false end
+  end
   -- (the hearthstone from here: not with one of the plan's stops around you - Engine.HearthOk)
   local nearYd2 = ((ns.Engine.HEARTH_NEAR_YD) or 600) ^ 2
-  Next.hearthFromHere = true
+  local hearth = true
   for _, st in ipairs(c.stops) do
     local w = st.plan and st.w
-    if w and w[3] == pinst and st.m == here[1] and (w[1] - px) ^ 2 + (w[2] - py) ^ 2 <= nearYd2 then Next.hearthFromHere = false; break end
+    if w and w[3] == pinst and st.m == here[1] and (w[1] - px) ^ 2 + (w[2] - py) ^ 2 <= nearYd2 then hearth = false; break end
   end
+  local function travel(a, b) return travelSecs(a, b, hearth) end
   c.offWay = Next.OffWay(c, start)
-  if c.offWay > ns.Horizon.STABLE_FAR and ns.Why then ns.Why("next", string.format("off the plan's way by %d s: its order counts %s", c.offWay, c.offWay >= ns.Horizon.STABLE_GONE and "for nothing" or "less")) end
-  local P = { start = start, stops = c.stops, anchor = anchor, travel = travelSecs, load = c.load, cap = cap, giver = c.giver or giverHere(c), offWay = c.offWay }
+  if c.offWay > ns.Horizon.STABLE_FAR and ns.Why then ns.Why("next", string.format("off the plan's way by %.0f s: its order counts %s", c.offWay, c.offWay >= ns.Horizon.STABLE_GONE and "for nothing" or "less")) end
+  local P = { start = start, stops = c.stops, anchor = anchor, travel = travel, load = c.load, cap = cap, giver = c.giver or giverHere(c), offWay = c.offWay }
   P.clock = Next.useClock and clockFor(c, anchor) or nil
   Next.lastP, Next.lastBy, Next.whyNotMemo = P, byStep, {} -- (for Next.WhyNot: "why not that step?")
   local res = ns.Horizon.Solve(P)
@@ -2658,6 +2658,78 @@ local function choosePick(c)
   return pick
 end
 
+-- Before leaving a hub, look past window boundaries (including a locked chain
+-- or flight). Recheck after every action so a hand-in can open a follow-up.
+Next.HUB_RADIUS = 85
+Next.HUB_LOOK = 60
+
+Next.OBJECTIVE_RADIUS = 40 -- short walk to another active quest at this camp
+
+function Next.HubStop(c, target)
+  local list, E, St, here = c.list, c.E, c.St, c.here
+  local dest, C = list[target], c.C
+  if not ((Next.rules.hub or Next.rules.objectives) and here[1] and here[2] and here[3] and dest) then return end
+  -- A previous trip can still be on the card just after landing.
+  if C and ((C.trip == dest and Next.TripStarted(C, c.px, c.py, c.pinst))
+    or (C.set and C.set[dest] and (C.started or C.engaged))) then return end
+  local me = {m=here[1], x=here[2], y=here[3], w={c.px,c.py,c.pinst}}
+  local distance = math.huge
+  if not isTrip(dest) then
+    if not Next.KIND[dest.k] or not dest.m or dest.unknown then return end
+    if dest.m == me.m then distance = walkLine(me, dest, c.px, c.py, c.pinst) or 0 end
+  end
+  local hub = Next.rules.hub and distance > 2 * Next.HUB_RADIUS
+  local field = Next.rules.objectives and distance > 2 * Next.OBJECTIVE_RADIUS
+  if not (hub or field) then return end
+  -- Finish NPC conversations first, then the closest live objective.
+  local best, cost, objective, nearest
+  for j = math.max(1,c.planned-Next.HUB_LOOK), math.min(#list,c.planned+Next.HUB_LOOK) do
+    local s = list[j]
+    if j % 20 == 0 then ns.MaybeYield() end
+    local hand, work = s.k == "turnin", s.k == "obj"
+    local pickup = hub and s.k == "accept" and j >= c.planned and c.roomInLog and c.fits(j)
+    local radius = work and Next.OBJECTIVE_RADIUS or Next.HUB_RADIUS
+    if j ~= target and s.m == me.m and s.q and s.q > 0 and not s.unknown
+      and ((field and work and not best) or (hub and hand) or pickup)
+      and not s.inserted and not s.added then
+      local w = wpos(s)
+      if w and w[3] == c.pinst and (w[1]-c.px)^2 + (w[2]-c.py)^2 <= radius^2
+        and not isDismissed(j,c.px,c.py,c.pinst) and not giverOff(s)
+        and E.Status(j) == "todo" and E.Available(j)
+        and (not hand or St.QuestReady(s.q)) then
+        local d = walkLine(me,s,c.px,c.py,c.pinst)
+        if d and d <= radius then
+          if work then
+            if (not nearest or d < nearest) and E.CanBatchObjective(j) then objective, nearest = j, d end
+          else
+            local score = d + (hand and 0 or Next.PASS_NEAR)
+            if not cost or score < cost then best, cost = j, score end
+          end
+        end
+      end
+    end
+  end
+  return best or objective
+end
+
+local function beforeDeparture(c, pick)
+  local j = Next.HubStop(c, pick or c.planned)
+  if not j then return pick end
+  local st = c.byStep[j] or c.add(j, {opt=true})
+  if not st or st.behind then return pick end
+  local P = c.P
+  local was = P.first
+  P.first = j
+  local forced = ns.Horizon.Solve(P)
+  P.first = was
+  if not forced.first or forced.first.step ~= j or forced.score == -math.huge then return pick end
+  if st.st.k == "obj" then st.field = true else st.hub = true end
+  Next.vendor, Next.taken, Next.res = nil, nil, forced
+  last = {sig=c.sig, at=c.now, pick=j, pickStep=c.list[j], res=forced, planned=c.planned}
+  if ns.Why then ns.Why("next", "step "..j.." before leaving this area for step "..(pick or c.planned)) end
+  return j
+end
+
 local function pick(planned)
   local E, St = ns.Engine, ns.State
   local list = BeelineData and BeelineData.steps
@@ -2668,17 +2740,19 @@ local function pick(planned)
   -- you're going - unless something close by is worth doing first (a quest still worth XP right here, a hand-in in
   -- this town): the solve runs over the stops past the trip and those, and only such a prize takes the card
   local onTrip = isTrip(list[planned])
-  -- where you are: the position the once-a-second check measured, when it's fresh; else ask
+  -- Use one position for map and world distances. The arrow's last sample can
+  -- still be on the previous continent just after a teleport or loading screen.
+  local here = ns.State.Position and { ns.State.Position() } or {}
   local px, py, pinst
-  local ep = E.pos
-  if ep and GetTime and GetTime() - (ep[4] or 0) < 3 then px, py, pinst = ep[1], ep[2], ep[3] else px, py, pinst = HBD:GetPlayerWorldPosition() end
+  if here[1] and here[2] and here[3] then px, py, pinst = HBD:GetWorldCoordinatesFromZone(here[2], here[3], here[1]) end
+  if not px then px, py, pinst = HBD:GetPlayerWorldPosition() end
   if not px then return nil end
   local load = (St.LogCount and St.LogCount()) or 0
   local cap = (St.MaxLog and St.MaxLog()) or 25
-  local here = ns.State.Position and { ns.State.Position() } or {}
   local bags = ns.Errands and ns.Errands.FreeSlots and ns.Errands.FreeSlots() or -1
   -- (your level too: a level-up wakes the pick-ups that waited for it)
-  local sig = table.concat({ planned, #list, load, math.floor(px / 15), math.floor(py / 15), pinst or 0, tostring(d), math.min(bags, 7), (UnitLevel and UnitLevel("player")) or 0 }, ":")
+  local sig = table.concat({ planned, #list, list._gen or 0, priceSig(), here[1] or 0, load, cap,
+    math.floor(px / 15), math.floor(py / 15), pinst or 0, tostring(d), math.min(bags, 7) }, ":")
   local now = GetTime and GetTime() or 0
   if held then restoreHeld(list) end -- (the card as it was before a /reload: Next.LoadHeld)
   -- the pick on the card, by the step table: a stop inserted before it shifts its index
@@ -2744,7 +2818,7 @@ local function pick(planned)
       end
     end
   end
-  return r
+  return beforeDeparture(c, r)
 end
 -- is the plan's step a stop the route only took in (Engine.InsertStop), farther from you than Next.ADDED_HOLD (or on
 -- another continent), and off the plan's way - not on the map the plan's next own step goes to? (Near, it stands as the
@@ -2840,6 +2914,8 @@ end
 -- why the solve took stop st out of plan order: "here"/"nearby" (behind you), "rejoin" (a block near you before the
 -- plan's step: Next.rejoin), "pickupFirst", "chain", "visit", "early", "opt", "way". skipRejoin: the kind below it
 local function kindOf(st, skipRejoin)
+  if st.field then return "field" end
+  if st.hub then return "hub" end
   if st.behind then
     -- "nearby" only within twice HOLD_NEAR: across the zone it is "in this zone" (a report: Gizzix Grimegurgle, 1.6k yd
     -- off on the far side of Dustwallow, was "nearby")
@@ -2862,6 +2938,8 @@ local function kindOf(st, skipRejoin)
   return "way"
 end
 local REASON = {
+  field = "finish the nearby objective before leaving this area",
+  hub = "finish nearby hand-ins and pick-ups before heading out",
   here = "right here and still worth XP at your level (the plan has it earlier)",
   nearby = "nearby and still worth XP at your level (the plan has it earlier)",
   zone = "in this zone and still worth XP at your level (the plan has it earlier): done before you leave",
@@ -2873,7 +2951,7 @@ local REASON = {
   way = "on the way - the whole route from here is shorter this way",
   giver = "the quest-giver you're at has this one too - before you walk to the next",
 }
-local TAG = { here = "right here", nearby = "nearby", zone = "in this zone", pickupFirst = "before you head out", chain = "chain continues",
+local TAG = { field = "nearby objective", hub = "before heading out", here = "right here", nearby = "nearby", zone = "in this zone", pickupFirst = "before you head out", chain = "chain continues",
   visit = "saves a trip back", early = "while you're here", opt = "on the way", way = "on the way", giver = "same quest-giver" }
 
 -- why a step picked out of plan order, in words
@@ -2980,7 +3058,7 @@ function Next.Ground(i)
     local pm, px, py = ns.State.Position()
     if pm and s.m and s.m ~= pm then
       g.away = true
-      local key = pm .. ":" .. ((ns.State.KnownTaxiCount and ns.State.KnownTaxiCount()) or 0)
+      local key = pm .. ":" .. ns.State.taxiGen
       local m = groundMemo[s]
       if not (m and m.key == key) then
         local ok, _, secs = pcall(ns.Travel.Plan, { m = pm, x = px, y = py }, { m = s.m, x = s.x, y = s.y })
@@ -3039,7 +3117,7 @@ function Next.ConfusionPrice(i, c)
   if d == math.huge then secs, jump = Next.CONFUSION_AWAY, "another zone"
   else
     local sp = (ns.Travel and ns.Travel.Speed and ns.Travel.Speed()) or 7
-    secs, jump = math.max(0, d - Next.PASS_NEAR) * ((ns.Travel and ns.Travel.OFFNET) or 1.25) / sp, string.format("%d yd off", d)
+    secs, jump = math.max(0, d - Next.PASS_NEAR) * ((ns.Travel and ns.Travel.OFFNET) or 1.25) / sp, string.format("%.0f yd off", d)
   end
   secs = math.min(secs, Next.CONFUSION_CAP)
   -- (off the plan's way - come in at another spot, Next.OffWay: no person expects to be sent round a mountain to the
@@ -3049,7 +3127,7 @@ function Next.ConfusionPrice(i, c)
   local off = c.offWay
   if off and ns.Horizon then
     local far, gone = ns.Horizon.STABLE_FAR, ns.Horizon.STABLE_GONE
-    if off >= gone then return 0, string.format("you are %d s off the plan's way", off) end
+    if off >= gone then return 0, string.format("you are %.0f s off the plan's way", off) end
     if off > far then secs = secs * (gone - off) / (gone - far) end
   end
   local kind = st and kindOf(st) or "way"
@@ -3158,7 +3236,7 @@ end
 function Next.ForgetSpot(s)
   if not s then return end
   tripMemo[s] = nil; for _, row in pairs(tripMemo) do row[s] = nil end
-  zoneMemo[s] = nil; for _, row in pairs(zoneMemo) do row[s] = nil end
+  zoneMemo, startKeys = setmetatable({}, { __mode = "k" }), 0 -- destinations are shared by cell
   deferMemo[s], travelMemo[s], groundMemo[s] = nil, nil, nil
   local C = Next.commit
   if C and C.set and C.set[s] then

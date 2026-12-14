@@ -285,16 +285,15 @@ local function taxiNames()
   end
   return taxiOf
 end
--- is your known list in our names? (kept per list and its size: flight paths are only ever gained, so a yes stays one)
-local namedFor, namedN, namedV
+-- is your known list in our names? (kept until the next taxi update)
+local namedFor, namedGen, namedV
 local function listInOurNames(known)
-  if namedV and namedFor == known and taxiSrc == ns.FLIGHT_BY then return true end
-  local n = 0; for _ in pairs(known) do n = n + 1 end
-  if namedFor == known and namedN == n and taxiSrc == ns.FLIGHT_BY then return namedV end
+  local gen = ns.State and ns.State.taxiGen
+  if gen and namedFor == known and namedGen == gen and taxiSrc == ns.FLIGHT_BY then return namedV end
   taxiNames()
   local v = false
   for name in pairs(known) do if taxiAll[name] then v = true; break end end
-  namedFor, namedN, namedV = known, n, v
+  namedFor, namedGen, namedV = known, gen, v
   return v
 end
 local function knowsFP(m, npc)
@@ -715,15 +714,18 @@ local function planTrip(from, to, opts, G)
         local ok
         if onNet then ok = n.m == p.m or n.m2 == p.m else ok = not gated(p, n) end
         -- the danger rule holds where you join and leave the network too (a town walk is fine anywhere)
-        local H = G.here
-        if ok and d(p, n) > Travel.TOWN_WALK and ((risky(n.m) and n.m ~= H) or (risky(p.m) and p.m ~= H) or ((n.m == H or p.m == H) and d(p, n) > Travel.DANGER_HERE_YD)) then ok = false end
+        -- (the target's own zone is where you are going: its join is allowed however far, or a quest the plan sends
+        -- you to in a zone above your level had no route at all - a skyborne druid at 13 sent to Alfina Nightgaze,
+        -- 570 yd from the Dalaran skyship in Alterac Mountains, simulator. Other zones on the way keep the rule.)
+        local H, D = G.here, e == 2 and p.m or nil
+        if ok and d(p, n) > Travel.TOWN_WALK and ((risky(n.m) and n.m ~= H and n.m ~= D) or (risky(p.m) and p.m ~= H and p.m ~= D) or ((n.m == H or p.m == H) and d(p, n) > Travel.DANGER_HERE_YD)) then ok = false end
         if ok then edge(e, v, joinYd(p, n) / Travel.Speed() * ((G.here and (n.m == G.here or p.m == G.here)) and Travel.DANGER_HERE or 1), "ride") end
       end
     end
   end
   local a, b = N[1], N[2]
   if a.w[3] == b.w[3] and (a.m == b.m or not netMaps[a.m] or not netMaps[b.m]) and not gated(a, b) and (a.m == b.m or not (risky(a.m) or risky(b.m))) then
-    edge(1, 2, d(a, b) * Travel.OFFNET / Travel.Speed(), "ride")
+    edge(1, 2, (Travel.WalkYd(a, b) or d(a, b) * Travel.OFFNET) / Travel.Speed(), "ride")
   end
   -- a class spell that takes you somewhere from anywhere (Teleport: Moonglade): one way, from where you stand - the cast
   -- and the load screen after it, as the hearth's (opts.spells = false: without them, for the check after the search)
@@ -748,11 +750,11 @@ local function planTrip(from, to, opts, G)
         local n = N[v]
         if n.w[3] == w[3] and (n.m == inn.m or n.m2 == inn.m) then edge(h, v, joinYd(N[h], n) / Travel.Speed(), "ride") end
       end
-      if N[2].w[3] == w[3] and N[2].m == inn.m then edge(h, 2, d(N[h], N[2]) * Travel.OFFNET / Travel.Speed(), "ride") end
+      if N[2].w[3] == w[3] and N[2].m == inn.m then edge(h, 2, Travel.WalkYd(N[h], N[2]) / Travel.Speed(), "ride") end
     end
   end
-  -- Dijkstra, on the time you spend playing: a flight or a boat is time you can look away, so its seconds count at
-  -- Travel.AFK_WEIGHT. secs: the real time, for the plan's clock; afk: the seconds of it on a flight or boat
+  -- Dijkstra uses full transit time by default. Track flight and boat seconds separately
+  -- so the simulator can compare the old discount without changing the elapsed clock.
   -- (heap ordered by distance, then node number: ties break as a plain linear scan would, deterministically)
   local dist, prev, how, done, kindOf, secs, afk, toll = {}, {}, {}, {}, {}, {}, {}, {}
   for i = 1, #N do dist[i] = math.huge end
@@ -806,10 +808,7 @@ local function planTrip(from, to, opts, G)
     end
   end
   if dist[2] == math.huge then return nil end
-  -- a teleport first must also be quicker on the clock than the best trip without one. Its flight onward counts at
-  -- Travel.AFK_WEIGHT, so "Teleport: Moonglade, fly back to Feralas" can cost less playing time than the ride and the
-  -- flight from where you stand while taking minutes longer - after every quest, back to where you were. A teleport
-  -- that saves real time (crossing a continent, Winterspring to Moonglade) stays.
+  -- Even with discounted transit, require a teleport to beat the alternative on the clock.
   if spells then
     local v1 = 2
     while prev[v1] and prev[v1] ~= 1 do v1 = prev[v1] end
@@ -1080,7 +1079,7 @@ end
 -- -> legs, seconds, seconds on foot; nil = walk
 -- Cheap (perf: the card asks every refresh): a short walk plans nothing; neither does a walk no flight could beat
 -- (nearest flight point too far, or fewer than two known); a result holds within SHORTCUT_CELL yards until inputs change.
-Travel.AFK_WEIGHT = 0.35     -- a second on a flight or a boat, as time spent playing (taking off and landing need you)
+Travel.AFK_WEIGHT = 1        -- every second on a flight or boat counts toward leveling time
 Travel.SHORTCUT_SLOWER = 0.2 -- a flight that means less time on foot may take this share longer than the walk
 Travel.SHORTCUT_MIN = 120    -- a walk shorter than this (seconds) is never worth a flight: nothing is planned at all
 Travel.SHORTCUT_SAVES = 45   -- the flight must save at least this many seconds...
@@ -1096,12 +1095,12 @@ function Travel.Shortcut(from, to, opts)
   if walk < Travel.SHORTCUT_MIN then return nil end
   local function margin(w) return math.max(Travel.SHORTCUT_SAVES, Travel.SHORTCUT_SHARE * w) end
   local taxi = (ns.State and ns.State.knownTaxi) or {}
-  local known = 0; for _ in pairs(taxi) do known = known + 1 end -- (flight paths are only ever gained: their number says which)
+  local known = ns.State.taxiGen
   local C = Travel.SHORTCUT_CELL
   local tk = to.m .. ":" .. to.x .. ":" .. to.y
   -- (the hearthstone's part: whether the card may use it, and where it takes you now - nil when it is not ready)
   local inn = opts and opts.hearth and Travel.HearthInn() or nil
-  local key = table.concat({ from.m, math.floor(from.w[1] / C), math.floor(from.w[2] / C), tostring(taxi), known, speed, Travel.Side(), tostring(Travel.NET), tostring(ns.FLIGHT),
+  local key = table.concat({ from.m, math.floor(from.w[1] / C), math.floor(from.w[2] / C), tostring(taxi), known, speed, Travel.AFK_WEIGHT, UnitLevel and UnitLevel("player") or 1, Travel.Side(), tostring(Travel.NET), tostring(ns.FLIGHT),
     inn and (inn.m .. ":" .. inn.x .. ":" .. inn.y .. ":" .. Travel.HearthValue()) or "-" }, "|")
   local memo = shortcutMemo[tk]
   if memo and memo.key == key then return memo.legs, memo.secs, memo.walk end
@@ -1115,7 +1114,7 @@ function Travel.Shortcut(from, to, opts)
   if inn and inn.m == to.m then
     local iw = world(inn.m, inn.x, inn.y)
     if iw and iw[3] == to.w[3] then
-      local hs = Travel.HEARTH_CAST + Travel.HEARTH_LOAD + Travel.HearthValue() + math.sqrt((iw[1] - to.w[1]) ^ 2 + (iw[2] - to.w[2]) ^ 2) * Travel.OFFNET / speed
+      local hs = Travel.HEARTH_CAST + Travel.HEARTH_LOAD + Travel.HearthValue() + Travel.WalkYd(inn, to) / speed
       if hs <= walk - margin(walk) then
         local legs, secs = Travel.Plan(from, to)
         if legs and legs[1] and legs[1].how == "hearth" and secs then
@@ -1149,8 +1148,7 @@ function Travel.Shortcut(from, to, opts)
   -- on foot along the roads may beat the straight-line guess: the flight has to beat the better of the two
   local _, foot = Travel.Plan({ m = from.m, x = from.x, y = from.y, w = from.w }, { m = to.m, x = to.x, y = to.y, name = to.name, w = to.w }, { ground = true })
   if foot and foot < walk then walk = foot end
-  -- the flight wins on time spent playing: its time on foot plus a share of its time in the air, by a margin, and not
-  -- much slower on the clock
+  -- Require a meaningful saving after including access walks and transit.
   local onFoot = secs - (afk or 0)
   local playing = onFoot + (afk or 0) * Travel.AFK_WEIGHT
   if playing > walk - margin(walk) or secs > walk * (1 + Travel.SHORTCUT_SLOWER) then return nil end

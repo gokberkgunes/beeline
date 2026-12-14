@@ -36,6 +36,7 @@ PvpQuests.lua
 Route.lua
 FlightMasters.lua
 Vendors.lua
+AuctionData.lua
 DungeonQuests.lua
 AutoQuest.lua
 Dungeon.lua
