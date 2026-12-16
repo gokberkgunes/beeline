@@ -8,6 +8,47 @@ play: your plan loads by itself, quests you've already done are skipped, and it 
 
 ![The human paladin plan, 1 to 60](docs/img/journey.gif)
 
+## About this fork
+
+This fork works on one thing: **getting you to 60 faster without making the route harder to follow.** Every change is
+measured with an offline simulator before it goes into the plans, and kept only if it saves time.
+
+**What's in it**
+
+- **A routing simulator** ([tools/simulator](tools/simulator/README.md)). It plays a character through a built-in plan
+  using the addon's own Lua, with the game client stubbed out, and reports hours to 60, travel and XP. A full 1-60 run
+  takes about 20 seconds with LuaJIT.
+- **Plan tuning scripts** that try a change, simulate it, and write back the winners: quest skips (`prune.lua`,
+  `edit-quests.lua`), hearthstone binds (`binds.lua`, `place-binds.lua`) and the order of zone visits
+  (`group-visits.lua`, `group-pickups.lua`).
+- **Auction house buys**, on by default: a stop at the auctioneer for trade goods your next quests ask for, when it saves
+  at least 7 minutes of farming.
+- **A local QuestieDB pipeline** ([tools/questie](tools/questie/README.md)) that brings the quest data and the plans'
+  quest givers up to a new QuestieDB release.
+- **Engine fixes**, each with a regression test in `tests/`.
+
+**Results so far** (simulated, mean over all 56 race and class plans)
+
+| Change | Hours saved | Details |
+|---|---:|---|
+| Quest skips and additions, merged zone visits | 1.15 | [starter-benchmark.md](tools/simulator/starter-benchmark.md) |
+| Hearthstone binds placed for long return trips | 0.28 | [hearthstone-benchmark.md](tools/simulator/hearthstone-benchmark.md) |
+| Zone visit moves | 0.03 | [zone-visits.md](tools/simulator/zone-visits.md) |
+| Visits grouped by continent (Horde) | 0.02 | [grouped-visits.md](tools/simulator/grouped-visits.md) |
+
+The plans now average about **88.1 hours to 60**: 86.6 for Alliance, 89.7 for Horde. These are simulator numbers, not
+live play. The model assumes 22 seconds per kill and adds 25% of quest XP for mobs killed on the way and rested XP.
+
+**Try it** (from the repository root; LuaJIT or Lua 5.4)
+
+```sh
+luajit tools/simulate.lua --plan dwarf-shaman --to 60 --assume --quiet --travel   # one plan, 1 to 60
+sh tools/simulator/bench.sh                                                      # all 56 plans
+sh build-zip.sh                                                                  # an addon zip of these plans
+```
+
+What we want to try next: [docs/leveling-roadmap.md](docs/leveling-roadmap.md).
+
 ## The card
 
 **The next thing to do, always on screen.** It reads your quest log live, counts kills and loot, ticks steps off as you
